@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/dav-core"]
+members = ["crates/dav-core", "crates/dav-sqlite"]
 resolver = "2"
 
 [workspace.package]

@@ -1,0 +1,11 @@
+[package]
+name = "goreecloud-dav-sqlite"
+version = "0.1.0-dev.2"
+edition = "2021"
+rust-version = "1.89"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
+libsqlite3-sys = { version = "=0.39.1", features = ["bundled"] }
+goreecloud-dav-core = { path = "../dav-core" }
