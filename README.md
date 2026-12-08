@@ -4,13 +4,14 @@
 
 Planning-stage native open-source Rust personal information server. I will develop a self-hosted CalDAV, CardDAV and WebDAV service for calendars, contacts, scheduling, synchronization, scoped sharing and task interoperability, with a premium web control center, CLI and native APIs.
 
-No runtime implementation, protocol conformance, client compatibility, deployment or release is established by this baseline. Existing authorities remain unchanged until separately qualified and approved.
+An experimental in-memory Rust resource core is available for synthetic tests; there is no network server, protocol conformance, authenticated access, durable storage, client compatibility, deployment or release. Existing authorities remain unchanged until separately qualified and approved.
 
 ## Documentation
 
 - [Roadmap](docs/ROADMAP.md)
 - [Features](docs/FEATURES.md)
 - [Objectives](docs/OBJECTIVES.md)
+- [Resource core](docs/RESOURCE-CORE.md)
 
 ## License
 

@@ -1,0 +1,15 @@
+# GoreeCloud DAV — resource foundation
+
+Development candidate 0.1.0-dev.1. Original AGPL-3.0-or-later Rust, no third-party crate dependencies. Synthetic in-memory model only: no network, actual user data, protocol compliance, authentication, durability, database adapter, or deployment.
+
+I establish a bounded collection/resource model keyed by caller-supplied synthetic account and collection. Create requires absence; update/delete require a matching collection-local revision. Resource identity remains stable, with per-collection UID uniqueness and opaque byte preservation. Mutation and in-memory journal advance under one exclusive Rust mutable borrow. Change history records deletion and recreation in sequence; snapshot and cursor come from the same collection state. Cursors bind scope and externally assigned nonzero epoch and expire below the retention floor. The process owner must supply a fresh epoch on reset; no persistent epoch authority or serialized token exists. Collection-local revision numbers are not HTTP ETags; the future transport must bind validators to scope and epoch and implement RFC semantics. No production authorization: a caller able to construct another scope can access it. A qualified gateway must authenticate and derive scope, enforce ACLs, parse/validate UID and resource type, and restrict requests. Calendar, AddressBook and Tasks are kind labels, not feature support; synthetic Tasks do not supersede Vikunja.
+
+Bounds: 32 collections, 256 resources per collection, 1 MiB payload, 16 MiB aggregate payload, 1024 changes per collection. ASCII safe single-segment identifiers and bounded UIDs. Snapshots clone bounded records; no streaming/pagination or concurrent HTTP operation. These limits are provisional test budgets, not production capacity claims. Planned next: transactional persistence and crash tests, qualified parser, authenticated gateway, protocol mapping and conformance, independent epoch/validator authority, per-principal quotas and audit.
+
+## Reference review
+
+Radicale's upstream storage sync implementation uses history ETags and token cache state (https://github.com/Kozea/Radicale/blob/master/radicale/storage/multifilesystem/sync.py). RustiCal's upstream documentation describes CalDAV/CardDAV, OIDC and push (https://lennart-k.github.io/rustical/). Preliminary pattern review only, no copied code, pinned upstream qualification or approval. Before integration, inspect source at pinned revisions, licenses, advisories and actual behavior. The original model deliberately uses an ordered journal rather than reproducing upstream storage/cache internals.
+
+## Verification
+
+Rust 1.85.0 local: nine integration tests cover raw payloads, stable UID, conditional write failures with unchanged snapshot, delete/recreate, scope/epoch isolation, expired cursor boundaries, invalid identifiers/payloads, collection/resource limits and byte quota accounting. Cargo fmt and Clippy with warnings denied. Hosted CI must independently run at exact PR and merged revisions before claims of hosted acceptance.
