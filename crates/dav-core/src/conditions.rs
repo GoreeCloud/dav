@@ -74,16 +74,28 @@ mod tests {
     fn exact_target_and_atomic_storage_condition() {
         let target = parse_resource_target("alice", "/dav/alice/tasks/a.ics").unwrap();
         let mut store = Store::new(1).unwrap();
-        store.create_collection(target.scope(), Kind::Tasks).unwrap();
+        store
+            .create_collection(target.scope(), Kind::Tasks)
+            .unwrap();
         let create = put_condition(&target, &[], &["*"]).unwrap();
-        let rev = store.put(target.scope(), target.href(), "uid", b"fixture", create).unwrap();
+        let rev = store
+            .put(target.scope(), target.href(), "uid", b"fixture", create)
+            .unwrap();
         let tag = etag(&target, rev).unwrap();
         let update = put_condition(&target, &[&tag], &[]).unwrap();
-        store.put(target.scope(), target.href(), "uid", b"changed", update).unwrap();
+        store
+            .put(target.scope(), target.href(), "uid", b"changed", update)
+            .unwrap();
         let stale = delete_condition(&target, &[&tag], &[]).unwrap();
-        assert_eq!(store.delete(target.scope(), target.href(), stale), Err(crate::Error::Precondition));
+        assert_eq!(
+            store.delete(target.scope(), target.href(), stale),
+            Err(crate::Error::Precondition)
+        );
         let other = parse_resource_target("alice", "/dav/alice/tasks/b.ics").unwrap();
-        assert_eq!(put_condition(&other, &[&tag], &[]), Err(Error::InvalidCondition));
+        assert_eq!(
+            put_condition(&other, &[&tag], &[]),
+            Err(Error::InvalidCondition)
+        );
     }
 
     #[test]
@@ -92,8 +104,19 @@ mod tests {
         let tag = etag(&target, u64::MAX).unwrap();
         assert_eq!(delete_condition(&target, &[&tag], &[]), Ok(u64::MAX));
         assert_eq!(etag(&target, 0), Err(Error::InvalidCondition));
-        for value in ["*", "W/\"gc1:alice:tasks:a:1\"", "\"gc1:alice:tasks:a:01\"", "\"gc1:alice:tasks:a:0\"", "\"gc1:alice:tasks:a:18446744073709551616\"", "\"gc1:alice:other:a:1\"", "\"gc1:alice:tasks:a:1\", \"other\""] {
-            assert_eq!(put_condition(&target, &[value], &[]), Err(Error::InvalidCondition));
+        for value in [
+            "*",
+            "W/\"gc1:alice:tasks:a:1\"",
+            "\"gc1:alice:tasks:a:01\"",
+            "\"gc1:alice:tasks:a:0\"",
+            "\"gc1:alice:tasks:a:18446744073709551616\"",
+            "\"gc1:alice:other:a:1\"",
+            "\"gc1:alice:tasks:a:1\", \"other\"",
+        ] {
+            assert_eq!(
+                put_condition(&target, &[value], &[]),
+                Err(Error::InvalidCondition)
+            );
         }
         assert!(put_condition(&target, &[], &[]).is_err());
         assert!(put_condition(&target, &[&tag, &tag], &[]).is_err());
