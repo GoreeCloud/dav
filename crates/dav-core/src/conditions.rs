@@ -107,9 +107,17 @@ mod tests {
         let mut old = Store::new(1).unwrap();
         let mut restored = Store::new(2).unwrap();
         for store in [&mut old, &mut restored] {
-            store.create_collection(target.scope(), Kind::Tasks).unwrap();
             store
-                .put(target.scope(), target.href(), "uid", b"fixture", Condition::Create)
+                .create_collection(target.scope(), Kind::Tasks)
+                .unwrap();
+            store
+                .put(
+                    target.scope(),
+                    target.href(),
+                    "uid",
+                    b"fixture",
+                    Condition::Create,
+                )
                 .unwrap();
         }
         let tag = etag(&old, &target, 1).unwrap();
@@ -126,7 +134,13 @@ mod tests {
             put_condition(&restored, &target, &[&fresh], &[]),
             Ok(Condition::Match(1))
         );
-        assert_eq!(restored.get(target.scope(), target.href()).unwrap().revision, 1);
+        assert_eq!(
+            restored
+                .get(target.scope(), target.href())
+                .unwrap()
+                .revision,
+            1
+        );
     }
 
     #[test]
@@ -134,10 +148,14 @@ mod tests {
         let store = Store::new(1).unwrap();
         let target = parse_resource_target("alice", "/dav/alice/tasks/a").unwrap();
         let tag = etag(&store, &target, u64::MAX).unwrap();
-        assert_eq!(delete_condition(&store, &target, &[&tag], &[]), Ok(u64::MAX));
+        assert_eq!(
+            delete_condition(&store, &target, &[&tag], &[]),
+            Ok(u64::MAX)
+        );
         assert_eq!(etag(&store, &target, 0), Err(Error::InvalidCondition));
         for value in [
             "*",
+            "\"gc1:alice:tasks:a:1\"",
             "W/\"gc2:1:alice:tasks:a:1\"",
             "\"gc2:1:alice:tasks:a:01\"",
             "\"gc2:1:alice:tasks:a:0\"",
