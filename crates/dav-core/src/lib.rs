@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 use std::collections::{BTreeMap, VecDeque};
 
+pub mod conditions;
 pub mod request;
 
 const MAX_PAYLOAD: usize = 1024 * 1024;
