@@ -6,7 +6,7 @@
 | Date | 2026-12-07 |
 | Status | Planning; implementation unverified |
 
-Documentation-only baseline. No runtime code, protocols, UI, integrations, tests, deployment or release verified. I will record implementation only with exact source and observed evidence.
+Development candidate 0.1.0-dev.1: original in-memory resource model, conditional mutations, stable UID, scoped change cursors and quotas. Nine local synthetic tests, formatting and Clippy passed. No HTTP server, protocol implementation, authentication, database, UI, integrations, deployment or release. See [resource core](RESOURCE-CORE.md) for limitations.
 
 ## Planned scope
 I will implement calendars (VEVENT, recurrence/exceptions, timezones, all-day, invitations, RSVP, subscriptions, availability, reminders, birthdays/holidays, booking); contacts (multiple books, photos, groups, organizations, relationships, custom fields, favorites, dedup/merge, directories, import/export); VTODO interoperability (subtasks, priority, recurrence, due dates, progress, relationships and shared lists without replacing Vikunja); VJOURNAL; family/team/organization sharing, delegated access and revocation; sync tokens, ETags, tombstones, conflicts and push hints.

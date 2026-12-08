@@ -1,0 +1,7 @@
+[package]
+name = "goreecloud-dav-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Experimental in-memory DAV resource and change journal model"
