@@ -29,3 +29,9 @@ jobs:
       - name: Fetch exact fixture image
         run: docker pull postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
       - run: bash storage/postgres/test.sh
+      - name: Rust toolchain for native parity
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup default 1.99.1
+      - run: cargo fetch --locked
+      - run: bash storage/postgres/native.sh
