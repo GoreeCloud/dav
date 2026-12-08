@@ -40,6 +40,12 @@ pub struct Scope {
     collection: String,
 }
 impl Scope {
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+    pub fn collection(&self) -> &str {
+        &self.collection
+    }
     pub fn new(account: &str, collection: &str) -> Result<Self, Error> {
         check_id(account)?;
         check_id(collection)?;
@@ -49,7 +55,7 @@ impl Scope {
         })
     }
 }
-fn check_id(s: &str) -> Result<(), Error> {
+pub fn check_id(s: &str) -> Result<(), Error> {
     if s.is_empty()
         || s.len() > MAX_ID
         || s == "."
@@ -62,7 +68,7 @@ fn check_id(s: &str) -> Result<(), Error> {
     }
     Ok(())
 }
-fn check_uid(s: &str) -> Result<(), Error> {
+pub fn check_uid(s: &str) -> Result<(), Error> {
     if s.is_empty() || s.len() > 512 || s.chars().any(char::is_control) {
         return Err(Error::InvalidId);
     }
