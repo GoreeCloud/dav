@@ -116,11 +116,9 @@ mod tests {
         let account = "a".repeat(128);
         let collection = "b".repeat(128);
         let href = "c".repeat(128);
-        assert!(parse_resource_target(
-            &account,
-            &format!("/dav/{account}/{collection}/{href}")
-        )
-        .is_ok());
+        assert!(
+            parse_resource_target(&account, &format!("/dav/{account}/{collection}/{href}")).is_ok()
+        );
         assert_eq!(
             parse_resource_target(&account, &format!("/dav/{account}/{collection}/{href}x")),
             Err(Error::InvalidTarget)
