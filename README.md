@@ -14,6 +14,7 @@ An experimental Rust resource core and native SQLite adapter are available for s
 - [Resource core](docs/RESOURCE-CORE.md)
 - [SQLite storage](docs/SQLITE-STORAGE.md)
 - [PostgreSQL synthetic fixture](storage/postgres/README.md)
+- [Native PostgreSQL adapter](docs/POSTGRES-ADAPTER.md)
 
 ## License
 

@@ -1,0 +1,13 @@
+[package]
+name = "goreecloud-dav-postgres"
+version = "0.1.0-dev.4"
+edition = "2021"
+rust-version = "1.99"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+postgres = "=0.19.15"
+goreecloud-dav-core = { path = "../dav-core" }
+
+[dev-dependencies]
+goreecloud-dav-sqlite = { path = "../dav-sqlite" }

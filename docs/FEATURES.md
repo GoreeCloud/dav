@@ -16,3 +16,7 @@ Signature: Unified Personal Graph, Sync Intelligence, DAV Inspector, Universal D
 ## 0.1.0-dev.3 candidate
 
 PostgreSQL synthetic SQL storage fixture: scoped keys, bounded resource and journal mutation contract, transactional rollback, actual restart and competing-write checks. No native driver, production database or full parity claim. See [fixture](../storage/postgres/README.md).
+
+## 0.1.0-dev.4 candidate
+
+Native synchronous PostgreSQL adapter via pinned Rust postgres 0.19.15. Scope-bound in-process cursors, repeatable-read snapshot/delta and transactional mutations; selected three-backend parity scenarios passed. Unix-socket synthetic fixture only, not full production parity or deployment. See [adapter](POSTGRES-ADAPTER.md).
