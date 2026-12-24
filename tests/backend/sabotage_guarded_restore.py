@@ -121,7 +121,7 @@ CASES = {
         ACCESS, '"permit_overwrite_collection": "False"', '"permit_overwrite_collection": "True"'),
     "a key opens the account of someone else": (KEYS, " and key.actor == actor", ""),
     "a wrong secret is accepted": (KEYS, "if right and key", "if key"),
-    "an expired or withdrawn key still works": (KEYS, " and key.usable(now)\n", "\n"),
+    "an expired or withdrawn key still works": (KEYS, " and key.usable(now) else None", " else None"),
     "a withdrawn key still works": (KEYS, "self.revoked_at is None and ", ""),
     "a half-done withdrawal of a permission is ignored": (
         GATE, """            policy = self._store.current(account, collection, require_clear=True)
