@@ -72,6 +72,13 @@ class RecoveryJournal:
               payload BLOB NOT NULL, digest TEXT NOT NULL,
               PRIMARY KEY(account, collection, receipt_id, resource)
             ) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS restore_attempts (
+              account TEXT NOT NULL, collection TEXT NOT NULL,
+              attempt_id TEXT NOT NULL,
+              stage TEXT NOT NULL CHECK(stage IN ('started','finished')),
+              payload BLOB NOT NULL, digest TEXT NOT NULL,
+              PRIMARY KEY(account, collection, attempt_id, stage)
+            ) WITHOUT ROWID""")
             db.execute("""CREATE TABLE IF NOT EXISTS family_policies (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               version INTEGER NOT NULL CHECK(version>0),
@@ -114,7 +121,8 @@ class RecoveryJournal:
     @staticmethod
     def _stored_bytes(db):
         return sum(db.execute(f"SELECT coalesce(sum(length(payload)),0) FROM {table}").fetchone()[0]
-                   for table in ("revisions", "conflict_receipts", "conflict_decisions", "family_policies", "observation_receipts"))
+                   for table in ("revisions", "conflict_receipts", "conflict_decisions", "family_policies", "observation_receipts",
+                                 "restore_attempts"))
 
     @staticmethod
     def _reserved_bytes(db):
@@ -135,6 +143,7 @@ class RecoveryJournal:
                     "reserved_revocation_slots": db.execute("SELECT coalesce(sum(reserved_slots),0) FROM family_revocation_reserve").fetchone()[0],
                     "revision_count": db.execute("SELECT count(*) FROM revisions").fetchone()[0],
                     "observation_receipt_count": db.execute("SELECT count(*) FROM observation_receipts").fetchone()[0],
+                    "restore_attempt_count": db.execute("SELECT count(*) FROM restore_attempts WHERE stage='started'").fetchone()[0],
                     "receipt_count": db.execute("SELECT count(*) FROM conflict_receipts").fetchone()[0],
                     "decision_count": db.execute("SELECT count(*) FROM conflict_decisions").fetchone()[0]}
 

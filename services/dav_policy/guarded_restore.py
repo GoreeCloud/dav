@@ -12,18 +12,23 @@ Two cases, with one order of work:
  1. the policy allows this actor and device to both recover and write;
  2. a fresh look at the collection still matches the reviewed preview;
  3. the collection as it is now is stored in the encrypted journal;
- 4. the policy still allows the write;
- 5. a PUT that the server refuses if the item changed (If-Match) or exists
+ 4. a lasting note says which item is about to be written;
+ 5. the policy still allows the write;
+ 6. a PUT that the server refuses if the item changed (If-Match) or exists
     again (If-None-Match);
- 6. a new read decides the outcome. The PUT response alone never does.
+ 7. a new read decides the outcome, which closes the note. The PUT response
+    alone never does.
+
+If the program stops after step 4, or the item cannot be read in step 7, the
+note stays open. settle_attempt reads the item again and closes it.
 
 Limits: actor, device and time come from the trusted caller. A revocation
-that lands between steps 4 and 5 does not stop that one write. There is no
-durable record that a write was attempted, only of what was there before.
+that lands between steps 5 and 6 does not stop that one write.
 """
 from dataclasses import dataclass
 from hashlib import sha256
 
+from . import restore_attempts
 from .dav_observation import Observation, _ETAG, _NAME, _scope, capture_observed
 from .observation_history import _validate, record_observation, verify_observation_receipt
 from .observed_restore import ObservedRestorePreview, revalidate_observed_restore
@@ -53,6 +58,9 @@ class RestoreResult:
     # Receipt of the collection before the write. For an item that existed,
     # restoring from it is the undo.
     safety_receipt_id: str | None = None
+    attempt_id: str | None = None
+    # True when the outcome is not known yet. Use settle_attempt.
+    attempt_open: bool = False
 
 
 def _refused(reason):
@@ -182,9 +190,20 @@ def _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
     except Exception:
         return _refused("current_version_not_preserved")
 
+    try:
+        attempt = restore_attempts.start(
+            journal, account=preview.account, collection=preview.collection,
+            resource=preview.resource, before=before, target_revision=preview.target_revision,
+            safety_receipt_id=safety, started_at=now)
+    except restore_attempts.UnsettledAttempt:
+        return RestoreResult("refused", "earlier_attempt_unsettled", False, safety)
+    except Exception:
+        return RestoreResult("refused", "attempt_not_recorded", False, safety)
+
     decision = gate.authorize(revision=policy_revision, action="write", **who)
     if not decision.allowed:
-        return RestoreResult("refused", decision.reason, False, safety)
+        still_open = not _finish(journal, attempt, "not_sent")
+        return RestoreResult("refused", decision.reason, False, safety, attempt.attempt_id, still_open)
 
     try:
         request("PUT", path, text, expected=expected, mime=mime, **condition)
@@ -192,9 +211,48 @@ def _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
         # Refused, failed or answered with an error after it was applied.
         # The read below tells which; the error text may hold private data.
         pass
-    found = _state(request, path)
-    if found == preview.target_revision:
-        return RestoreResult("restored", "verified_by_read", True, safety)
-    if found == before:
-        return RestoreResult("not_applied", "resource_unchanged", True, safety)
-    return RestoreResult("unconfirmed", "resource_differs_or_unreadable", True, safety)
+    status, reason, still_open = _settle(journal, request, attempt)
+    return RestoreResult(status, reason, True, safety, attempt.attempt_id, still_open)
+
+
+def _finish(journal, attempt, outcome):
+    """Close the note. When that fails it stays open, which is the safe side."""
+    try:
+        restore_attempts.finish(journal, attempt, outcome)
+    except Exception:
+        return False
+    return True
+
+
+def _settle(journal, request, attempt):
+    """Read the item and close the note. Never writes to the collection."""
+    found = _state(request, _scope(attempt.account, attempt.collection) + attempt.resource)
+    if found is None:
+        return "unconfirmed", "resource_unreadable", True
+    outcome, status, reason = (
+        ("restored", "restored", "verified_by_read") if found == attempt.target_revision else
+        ("not_applied", "not_applied", "resource_unchanged") if found == attempt.before else
+        ("differs", "unconfirmed", "resource_differs"))
+    return status, reason, not _finish(journal, attempt, outcome)
+
+
+def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, now):
+    """Find out how an open attempt ended, for example after a crash.
+
+    Needs the recover permission. The collection is only read. "unconfirmed"
+    with attempt_open=False means that the item now holds something else, such
+    as an edit from another device, and that a person should look at it.
+    """
+    if not isinstance(gate, FixturePolicyGate) or type(attempt) is not restore_attempts.Attempt:
+        raise ValueError("invalid fixture attempt")
+    decision = gate.authorize(account=attempt.account, collection=attempt.collection,
+                              revision=policy_revision, actor=actor, device=device,
+                              action="recover", now=now)
+    if not decision.allowed:
+        return RestoreResult("refused", decision.reason, attempt_id=attempt.attempt_id, attempt_open=True)
+    journal = gate._store.journal
+    if attempt not in restore_attempts.open_attempts(
+            journal, account=attempt.account, collection=attempt.collection):
+        raise ValueError("fixture attempt is not open")
+    status, reason, still_open = _settle(journal, request, attempt)
+    return RestoreResult(status, reason, False, attempt.safety_receipt_id, attempt.attempt_id, still_open)
