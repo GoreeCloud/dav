@@ -4,7 +4,6 @@ None of this exists yet. The order can change.
 
 | Feature | Accepted when |
 | --- | --- |
-| Restore notes after a real power cut | A test cuts power, or stops the disk, during a restore and finds a correct collection and note |
 | Real sign-in | GoreeCloud Identity says who is asking, and two families cannot reach each other's data |
 | Management API and command line | Everything a person can do in the interface also works from scripts |
 | DAV Admin | A web interface for collections, devices, permissions, history and backups, usable by keyboard and screen reader |
@@ -16,4 +15,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.5. Last edited: 2026-12-24T18:08:47Z.
+Internal document revision: rev.6. Last edited: 2026-12-24T18:33:54Z.

@@ -9,7 +9,7 @@ Everything below is a tested building block that works on made-up data. None of 
 | Restore an earlier version | Puts one item back. Needs two permissions, keeps the replaced version for undo, and is refused if another device saved first | One item at a time, or as part of a collection |
 | Bring back a deleted item | Creates it again, only after the server says it is gone. Never replaces an item, and never makes a second copy of one that was moved | One item at a time, or as part of a collection |
 | Restore a whole collection | Shows every change first, then makes all of them in one step or none. It happens only if nothing changed since the preview. Newer items are kept, and moved events are not copied. The whole restore can be undone, and later edits are kept | At most 10,000 items and 64 MiB. If any item is edited in between, a new preview is needed |
-| Restore notes | Each restore is noted before it writes. After a crash, or when the item cannot be read, the note stays open and blocks another restore of that item until it is settled | Tested by killing the process at the worst moments, not by cutting power |
+| Restore notes | Each restore is noted before it writes. After a crash, or when the item cannot be read, the note stays open and blocks another restore of that item until it is settled | Power cuts are tested on a rebuilt disk image, not by pulling a plug |
 | Write fence | Stands in front of the storage engine. A restore's write passes once, unchanged, and only while its note is open. A closed note is therefore final, also when the connection was lost and the write is still on its way. A note cannot be closed while the server is still writing | Client and server must use the same journal file on one computer |
 | Mass-deletion guard | Stops a sync preview that would delete more than allowed | Preview only |
 | Conflict records | Keeps every version when two devices change the same item. A person's decision is recorded | Decisions are not applied yet |
@@ -18,11 +18,15 @@ Everything below is a tested building block that works on made-up data. None of 
 | Diagnostics | Counts and states without names or contents | Reads test files only |
 | Development container | Runs the engine without root and lets nobody in by default | Holds the engine only. Not published |
 
-**How it is tested.** 208 tests cover our own rules, and 133 use the real engine. A separate check removes 49 restore safeguards one at a time and makes sure that a test notices each one. It all runs on every change. The reviews are by the author, not independent.
+**How it is tested.** 208 tests cover our own rules, and 133 use the real engine. A separate check removes 49 restore safeguards one at a time and makes sure that a test notices each one. It all runs on every change.
+
+**Power cuts.** A test records every write to a small ext4 disk during three restores. It then rebuilds the disk as after a power cut, at about 300 moments, also with writes that were lost or only partly done. Each time DAV must start, show the collection as it was or as it became, and settle the open note correctly. The first full run, on December 24, 2026, found no problem in 318 cuts. The same test without disk flushes must fail, and it does: 46 and 168 problems. It does not cover other file systems, or a disk that says that data is stored when it is not.
+
+The reviews are by the author, not independent.
 
 **How fast it is.** Measured on December 24, 2026 on a busy laptop, with a made-up calendar of 10,000 events, without sign-in checks and without a network. Restoring 20 changed events took 22 seconds. Restoring all 10,000 took 74 seconds when they were changed and 77 seconds when they were deleted. Other devices had to wait 2.5 and 2.4 seconds of that. It needed up to 166 MiB of memory for client and server together. `tests/backend/measure_large_collection.py` repeats the measurement.
 
 **Known gaps in restore.** The one-step restore uses internals of Radicale 3.9.4, so every engine update needs its tests again. It needs Linux and a file system that can exchange folders; elsewhere it refuses and changes nothing. A permission withdrawn in the instant between the last check and the write does not stop that one write. Late writes were tested with a paused, a repeated and a killed request inside the test setup, not yet over a real network.
 
 ---
-Internal document revision: rev.5. Last edited: 2026-12-24T18:08:47Z.
+Internal document revision: rev.6. Last edited: 2026-12-24T18:33:54Z.
