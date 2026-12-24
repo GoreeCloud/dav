@@ -20,7 +20,7 @@ Everything below is a tested building block that works on made-up data. None of 
 | Diagnostics | Counts and states without names or contents | Reads test files only |
 | Development container | Runs the engine without root and lets nobody in by default | Holds the engine only. Not published |
 
-**How it is tested.** BASE tests cover our own rules, and BACK use the real engine. A separate check removes 78 safeguards of restore, access and sign-in one at a time and makes sure that a test notices each one. It all runs on every change.
+**How it is tested.** 237 tests cover our own rules, and 166 use the real engine. A separate check removes 78 safeguards of restore, access and sign-in one at a time and makes sure that a test notices each one. It all runs on every change.
 
 **Power cuts.** A test records every write to a small ext4 disk during three restores. It then rebuilds the disk as after a power cut, at about 300 moments, also with writes that were lost or only partly done. Each time DAV must start, show the collection as it was or as it became, and settle the open note correctly. The first full run, on December 24, 2026, found no problem in 318 cuts. The same test without disk flushes must fail, and it does: 46 and 168 problems. It does not cover other file systems, or a disk that says that data is stored when it is not.
 
