@@ -9,6 +9,7 @@
     withdraw PERSON OWNER/NAME [--device NAME]
     link PERSON ISSUER SUBJECT                  let someone at Identity use an account
     unlink ISSUER SUBJECT
+    changes OWNER/NAME                          the latest hundred, without contents
     devices                                     list all device passwords
     add-device PERSON NAME read|full [--days N] make one and show it once
     withdraw-device ID
@@ -74,6 +75,7 @@ def _parser():
     command("link", ("person", plain), ("issuer", plain), ("subject", plain))
     command("unlink", ("issuer", plain), ("subject", plain))
     command("devices")
+    command("changes", ("place", place))
     command("add-device", ("person", plain), ("name", plain), ("access", {"choices": ["full", "read"]}), days=366)
     command("withdraw-device", ("id", plain))
     command("remove-person", ("person", plain))
@@ -139,6 +141,8 @@ def run(settings, given, *, now):
     if given.command == "unlink":
         site.people.unlink(given.issuer, given.subject)
         return {"unlinked": True}
+    if given.command == "changes":
+        return site.history.list(*given.place)
     if given.command == "devices":
         return _devices(site, now)
     if given.command == "remove-person":

@@ -29,7 +29,7 @@ MAX_REVISIONS = 200_000
 MAX_ATTEMPTS = 200_000
 MAX_STORED_BYTES = 1024 * 1024 * 1024
 _COUNTED = ("revisions", "conflict_receipts", "conflict_decisions", "family_policies",
-            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links")
+            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links", "kept_versions")
 
 @dataclass(frozen=True)
 class Revision:
@@ -114,6 +114,17 @@ class RecoveryJournal:
             db.execute("""CREATE TABLE IF NOT EXISTS identity_links (
               person TEXT PRIMARY KEY, payload BLOB NOT NULL
             ) WITHOUT ROWID""")
+            # The payload is empty for a new item, and when revisions has it.
+            db.execute("""CREATE TABLE IF NOT EXISTS kept_versions (
+              number INTEGER PRIMARY KEY AUTOINCREMENT,
+              account TEXT NOT NULL, collection TEXT NOT NULL, resource TEXT NOT NULL,
+              revision TEXT, at INTEGER NOT NULL,
+              what TEXT NOT NULL CHECK(what IN ('new','changed','deleted')),
+              payload BLOB NOT NULL
+            )""")
+            db.execute("""CREATE INDEX IF NOT EXISTS kept_versions_item
+              ON kept_versions(account, collection, resource, revision)""")
+            db.execute("CREATE INDEX IF NOT EXISTS kept_versions_at ON kept_versions(at)")
             db.execute("""CREATE TABLE IF NOT EXISTS family_policies (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               version INTEGER NOT NULL CHECK(version>0),
@@ -321,9 +332,13 @@ class RecoveryJournal:
     def _recover_in(self, db, account, collection, resource, revision):
         key = tuple(_identifier(s) for s in (account, collection, resource, revision))
         row = db.execute("SELECT payload,digest FROM revisions WHERE account=? AND collection=? AND resource=? AND revision=?", key).fetchone()
+        if row is not None:
+            return self._decode(key, *row)
+        row = db.execute("SELECT payload,at FROM kept_versions WHERE account=? AND collection=? AND resource=? "
+                         "AND revision=? ORDER BY number DESC LIMIT 1", key).fetchone()
         if row is None:
             raise KeyError("revision unavailable")
-        return self._decode(key, *row)
+        return self.codec.open(("kept-version", *key, str(row[1])), row[0])
 
     def recover(self, account, collection, resource, revision):
         with closing(self._connect()) as db:

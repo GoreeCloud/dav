@@ -17,6 +17,9 @@ SETTINGS is a TOML file:
     client_key_file = "/etc/goreecloud-dav/dav-api.key"
     apps = ["dav-admin"]
 
+    [history]                    # may be left out
+    days = 365                   # how long old versions are kept
+
 Development only. Do not use it for real data yet.
 """
 import fcntl
@@ -38,6 +41,7 @@ from .encrypted_recovery import FixturePayloadCodec
 from .engine import DavEngine
 from .family_spaces import FamilyPolicyStore
 from .identity_tokens import ClientKey, IdentityVerifier
+from .kept_versions import KeptVersions
 from .policy_gate import FixturePolicyGate
 from .recovery import MAX_PAYLOAD, RecoveryJournal
 from .write_fence import WriteFence
@@ -80,16 +84,21 @@ def read_settings(path):
         for name, kind in kinds.items():
             if type(table.get(name)) is not kind or not table[name]:
                 raise BadSettings(f"missing or wrong setting: {where}{name}")
-    identity = given.pop("identity", None)
+    identity, history = given.pop("identity", None), given.pop("history", {"days": 365})
     take(given, "", data=str, key_file=str, listen=str)
     if identity is not None:
         if type(identity) is not dict:
             raise BadSettings("missing or wrong setting: identity")
         take(identity, "identity.", issuer=str, client_key_file=str, apps=list)
+    if type(history) is not dict:
+        raise BadSettings("missing or wrong setting: history")
+    take(history, "history.", days=int)
+    if not 1 <= history["days"] <= 3660:
+        raise BadSettings("history.days must be 1 to 3660")
     for name in ("data", "key_file"):
         if not Path(given[name]).is_absolute():
             raise BadSettings(f"needs a full path: {name}")
-    return given | {"identity": identity}
+    return given | {"identity": identity, "history": history}
 
 
 def address(listen):
@@ -131,7 +140,8 @@ class Site:
                                        codec=FixturePayloadCodec(read_key(settings["key_file"])))
         self.policies = FamilyPolicyStore(self.journal)
         self.keys, self.people = DeviceKeys(self.journal), People(self.journal)
-        engine_settings = configuration(data / "store", self.keys, FixturePolicyGate(self.policies))
+        self.history = KeptVersions(self.journal, days=settings["history"]["days"])
+        engine_settings = configuration(data / "store", self.keys, FixturePolicyGate(self.policies), self.history)
         # The history could not keep a larger item.
         engine_settings.update({"server": {"max_resource_size": str(MAX_PAYLOAD)}}, "GoreeCloud DAV")
         self.engine = DavEngine(engine_settings)
@@ -162,6 +172,7 @@ def serve(settings, *, ready=lambda server: None):
         raise BadSettings("another DAV server already uses this data folder") from None
     app = fence = WriteFence(site.engine, site.journal)
     try:
+        site.history.end_old()
         if settings["identity"]:
             identity = settings["identity"]
             verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],

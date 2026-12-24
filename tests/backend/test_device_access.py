@@ -25,6 +25,7 @@ spec.loader.exec_module(base)
 from services.dav_policy.access import configuration  # noqa: E402 (path set by base)
 from services.dav_policy.collection_restore import apply_collection, preview_collection_restore  # noqa: E402
 from services.dav_policy.device_keys import FULL, READ, DeviceKeys  # noqa: E402
+from services.dav_policy.kept_versions import KeptVersions  # noqa: E402
 from services.dav_policy.privacy import PERSON  # noqa: E402
 
 event, Grant = base.event, base.Grant
@@ -43,7 +44,8 @@ class DeviceAccessTests(unittest.TestCase):
         self.gate = base.FixturePolicyGate(self.store)
         self.keys = DeviceKeys(self.journal)
         self.time = 1000
-        settings = configuration(self.root / "store", self.keys, self.gate, clock=lambda: self.time)
+        settings = configuration(self.root / "store", self.keys, self.gate,
+                                 KeptVersions(self.journal, days=365, clock=lambda: self.time), clock=lambda: self.time)
         settings.update({"auth": {"delay": "0"}}, "test")
         self.engine = base.DavEngine(settings)
         self.app = base.WriteFence(self.engine, self.journal)
