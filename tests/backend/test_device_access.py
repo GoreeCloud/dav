@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Device keys and family permissions in front of the installed engine.
 
-Anna has the calendars "home" and "private". Her phone may do everything with
-both, and her watch may only read "home". Ben may read and write "home", but
-not delete in it. Cleo has a calendar of her own.
+Anna has the calendars "home" and "private" and may do everything with both.
+Her watch has a key that only reads, and "private" was withdrawn from it. Ben
+may read and write "home", but not delete in it. Cleo has a calendar of her
+own.
 """
 from base64 import b64encode
 import importlib.util
@@ -23,7 +24,8 @@ spec.loader.exec_module(base)
 
 from services.dav_policy.access import configuration  # noqa: E402 (path set by base)
 from services.dav_policy.collection_restore import apply_collection, preview_collection_restore  # noqa: E402
-from services.dav_policy.device_keys import DeviceKeys  # noqa: E402
+from services.dav_policy.device_keys import FULL, READ, DeviceKeys  # noqa: E402
+from services.dav_policy.privacy import PERSON  # noqa: E402
 
 event, Grant = base.event, base.Grant
 HOME, PRIVATE = "/anna/home/", "/anna/private/"
@@ -49,20 +51,25 @@ class DeviceAccessTests(unittest.TestCase):
         self.passwords, self.issued = {}, {}
         for actor, device in (("anna", "phone"), ("anna", "watch"), ("ben", "phone"), ("cleo", "phone")):
             self.issued[actor, device], self.passwords[actor, device] = self.keys.issue(
-                actor=actor, device=device, now=1000, expires_at=9000)
+                actor=actor, device=device, actions=READ if device == "watch" else FULL, now=1000, expires_at=9000)
         for account, collection in (("anna", "home"), ("anna", "private"), ("cleo", "home")):
             self.store.create(account, collection)
             self.engine.create_collection(account, collection, "VCALENDAR", collection.title())
-        self.grant("anna", "home", "anna", "phone", *ALL)
-        self.grant("anna", "home", "anna", "watch", "read")
-        self.grant("anna", "home", "ben", "phone", "read", "write")
-        self.grant("anna", "private", "anna", "phone", *ALL)
-        self.grant("cleo", "home", "cleo", "phone", *ALL)
+        self.grant("anna", "home", "anna", PERSON, *ALL)
+        self.grant("anna", "home", "ben", PERSON, "read", "write")
+        self.grant("anna", "private", "anna", PERSON, *ALL)
+        self.grant("anna", "private", "anna", "watch", "read")
+        self.withdraw("anna", "private", "anna", "watch")
+        self.grant("cleo", "home", "cleo", PERSON, *ALL)
         self.send("PUT", HOME + "a.ics", event("a", "Dentist"), expected=201)
 
     def grant(self, account, collection, actor, device, *actions, until=9000):
         revision = self.store.current(account, collection).revision
         self.store.add_grant(account, collection, revision, Grant(actor, device, frozenset(actions), until))
+
+    def withdraw(self, account, collection, actor, device):
+        self.assertTrue(self.gate.revoke(account=account, collection=collection, actor=actor, device=device,
+                                         expected_revision=self.store.current(account, collection).revision))
 
     def send(self, method, path, body="", *, expected, who=("anna", "phone"), password=None,
              mime="text/calendar", app=None, **headers):
@@ -176,15 +183,34 @@ class DeviceAccessTests(unittest.TestCase):
         self.body()
 
     def test_withdrawn_permission_stops_the_next_request(self):
-        self.assertTrue(self.gate.revoke(account="anna", collection="home", actor="ben", device="phone",
-                                         expected_revision=self.store.current("anna", "home").revision))
+        self.withdraw("anna", "home", "ben", PERSON)
         self.send("GET", HOME + "a.ics", expected=403, who=("ben", "phone"))
         self.send("GET", HOME + "a.ics", expected=200, who=("anna", "watch"))
+
+    def test_a_device_never_has_more_than_its_person_or_its_key(self):
+        # More for one device than the person has changes nothing.
+        self.grant("anna", "home", "ben", "phone", *ALL)
+        self.send("DELETE", HOME + "a.ics", expected=403, who=("ben", "phone"))
+        self.grant("anna", "private", "ben", "phone", *ALL)
+        self.send("GET", PRIVATE, expected=403, who=("ben", "phone"))
+        # Nor does more than its key allows.
+        self.grant("anna", "home", "anna", "watch", *ALL)
+        self.send("PUT", HOME + "b.ics", event("b", "x"), expected=403, who=("anna", "watch"))
+        # Less for one device counts, and only for that one.
+        self.grant("anna", "home", "anna", "phone", "read")
+        self.send("PUT", HOME + "b.ics", event("b", "x"), expected=403)
+        self.body()
+
+    def test_newly_shared_calendar_works_on_every_device(self):
+        self.send("PROPFIND", "/cleo/home/", expected=(403, 207), who=("ben", "phone"))
+        self.send("GET", "/cleo/home/x.ics", expected=403, who=("ben", "phone"))
+        self.grant("cleo", "home", "ben", PERSON, "read")
+        self.send("GET", "/cleo/home/x.ics", expected=404, who=("ben", "phone"))
 
     def test_half_done_withdrawal_opens_nothing(self):
         """For example when the program stopped in the middle of it."""
         revision = self.store.current("anna", "home").revision
-        self.store.stage_revocation("anna", "home", revision, "ben", "phone")
+        self.store.stage_revocation("anna", "home", revision, "ben", PERSON)
         for who in (("ben", "phone"), ("anna", "phone")):
             self.send("GET", HOME + "a.ics", expected=403, who=who)
         self.store.finish_revocation("anna", "home")
@@ -192,7 +218,7 @@ class DeviceAccessTests(unittest.TestCase):
         self.body()
 
     def test_key_and_permission_end_by_themselves(self):
-        self.grant("cleo", "home", "ben", "phone", "read", until=2000)
+        self.grant("cleo", "home", "ben", PERSON, "read", until=2000)
         self.send("PROPFIND", "/cleo/home/", expected=207, who=("ben", "phone"))
         self.time = 2000
         self.send("GET", "/cleo/home/", expected=403, who=("ben", "phone"))
@@ -236,8 +262,8 @@ class DeviceAccessTests(unittest.TestCase):
         self.send("PUT", HOME + "a.ics", event("a", f"Changed for {who[0]}"), expected=204)
         current = base.capture_observed(self.request, **scope)
         preview = preview_collection_restore(self.journal, self.request, current, receipt_id=receipt, **scope)
-        # The client asks for anna's phone; the server decides for who.
-        return apply_collection(self.gate, request, preview, actor="anna", device="phone", now=1000,
+        # The client asks for Anna; the server decides for who.
+        return apply_collection(self.gate, request, preview, actor="anna", device=PERSON, now=1000,
                                 policy_revision=self.store.current("anna", "home").revision)
 
     def request(self, method, path, *args, mime="application/xml", **kwargs):

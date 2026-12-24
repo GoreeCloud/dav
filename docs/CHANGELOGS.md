@@ -5,6 +5,8 @@ There is no release yet.
 ## December 24, 2026
 
 - A whole calendar or address book can go back to an earlier state. A preview lists every change first, and the whole restore can be undone.
+- **Sign-in with GoreeCloud Identity** for one task: a person lists, creates and withdraws the passwords of their own devices. DAV asks Identity about every sign-in and never makes an account by itself. Tested with a made-up Identity; there is no page or app for it yet.
+- Permissions are given to a person. A device never has more than its person, and a newly shared calendar works on all of that person's devices.
 - **Every request is checked.** Each device signs in with a password of its own, made by DAV, and the family permissions decide what it may do. Withdrawing either one works from the next request on. Apps cannot create, replace or delete a whole calendar.
 - Restores are tested with power cuts on a recorded disk. No cut left a half-restored collection or a wrong note.
 - A whole calendar or address book is restored in one step: all of it or nothing. Other devices never see it half done, and a crash cannot leave it half done either. It replaces the restore that wrote one item after another.
@@ -27,4 +29,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.7. Last edited: 2026-12-24T18:39:44Z.
+Internal document revision: rev.8. Last edited: 2026-12-24T19:12:49Z.

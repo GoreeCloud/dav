@@ -7,11 +7,11 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from services.dav_policy.device_keys import DeviceKeys
+from services.dav_policy.device_keys import FULL, READ, DeviceKeys
 from services.dav_policy.encrypted_recovery import FixturePayloadCodec
 from services.dav_policy.recovery import RecoveryJournal
 
-ANNA = dict(actor="anna", device="phone")
+ANNA = dict(actor="anna", device="phone", actions=FULL)
 
 
 class DeviceKeyTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class DeviceKeyTests(unittest.TestCase):
         self.assertEqual(keys.list(), (self.key,))
 
     def test_wrong_passwords(self):
-        other, _ = self.keys.issue(actor="anna", device="tablet", now=10, expires_at=100)
+        other, _ = self.keys.issue(actor="anna", device="tablet", actions=READ, now=10, expires_at=100)
         last = "A" if self.password[-1] != "A" else "B"
         swapped = self.password.replace(self.key.key_id, other.key_id)
         for wrong in ("", self.password[:-1], self.password[:-1] + last, self.password + "A", swapped,
@@ -50,7 +50,7 @@ class DeviceKeyTests(unittest.TestCase):
         self.assertIsNone(self.keys.verify("anna", self.password, now=100))
 
     def test_withdrawn_at_once_and_alone(self):
-        tablet, password = self.keys.issue(actor="anna", device="tablet", now=10, expires_at=100)
+        tablet, password = self.keys.issue(actor="anna", device="tablet", actions=READ, now=10, expires_at=100)
         self.assertEqual(self.keys.revoke(self.key.key_id, now=20).revoked_at, 20)
         self.assertIsNone(self.keys.verify("anna", self.password, now=20))
         self.assertEqual(self.keys.verify("anna", password, now=20), tablet)
@@ -77,7 +77,7 @@ class DeviceKeyTests(unittest.TestCase):
         self.assertNotIn(secret, repr(self.key))
 
     def test_changed_or_moved_rows_are_refused(self):
-        other, _ = self.keys.issue(actor="ben", device="phone", now=10, expires_at=100)
+        other, _ = self.keys.issue(actor="ben", device="phone", actions=FULL, now=10, expires_at=100)
         with sqlite3.connect(self.path) as db:
             row = db.execute("SELECT payload,digest FROM device_keys WHERE key_id=?", (other.key_id,)).fetchone()
             db.execute("UPDATE device_keys SET payload=?, digest=? WHERE key_id=?", (*row, self.key.key_id))
@@ -87,17 +87,18 @@ class DeviceKeyTests(unittest.TestCase):
     def test_full_storage_refuses_new_keys_but_still_withdraws(self):
         self.journal.max_stored_bytes = self.journal.usage()["stored_payload_bytes"]
         with self.assertRaises(ValueError):
-            self.keys.issue(actor="ben", device="phone", now=10, expires_at=100)
+            self.keys.issue(actor="ben", device="phone", actions=FULL, now=10, expires_at=100)
         self.keys.revoke(self.key.key_id, now=20)
         self.assertIsNone(self.keys.verify("anna", self.password, now=20))
 
     def test_limits(self):
         for wrong in (dict(actor="a/b"), dict(actor=""), dict(device="../x"), dict(device="two words"),
-                      dict(expires_at=10), dict(now=-1), dict(now=True)):
+                      dict(expires_at=10), dict(now=-1), dict(now=True),
+                      dict(actions=frozenset()), dict(actions=["read"]), dict(actions=frozenset({"read", "share"}))):
             with self.assertRaises(ValueError):
-                self.keys.issue(**(dict(actor="ben", device="phone", now=10, expires_at=100) | wrong))
+                self.keys.issue(**(dict(actor="ben", device="phone", actions=FULL, now=10, expires_at=100) | wrong))
         with patch("services.dav_policy.device_keys.MAX_KEYS", 1), self.assertRaises(ValueError):
-            self.keys.issue(actor="ben", device="phone", now=10, expires_at=100)
+            self.keys.issue(actor="ben", device="phone", actions=FULL, now=10, expires_at=100)
         with self.assertRaises(ValueError):
             DeviceKeys(RecoveryJournal(self.path.with_name("plain.sqlite")))
 

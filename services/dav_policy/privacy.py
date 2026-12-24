@@ -10,6 +10,8 @@ from .snapshots import _identifier
 
 ACTIONS = frozenset({"read", "write", "delete", "export", "recover", "share"})
 MAX_GRANTS = 256
+# A grant for this "device" is for the person. No real device has this name.
+PERSON = "_person"
 
 @dataclass(frozen=True)
 class Grant:
