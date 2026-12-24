@@ -5,6 +5,7 @@ Only a trusted in-process fixture transport is qualified. A successful
 PROPFIND listing is not proof of completeness; never feed this observation
 directly to deletion planning. No network client or production auth here.
 """
+from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
 import re
@@ -13,13 +14,13 @@ from defusedxml import ElementTree as XML
 from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 
-from .recovery import Revision, MAX_BATCH, MAX_BATCH_BYTES, MAX_PAYLOAD
+from .recovery import Revision, MAX_COLLECTION_BYTES, MAX_ITEMS, MAX_PAYLOAD
 
 _LIST_REQUEST = '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getetag/></D:prop></D:propfind>'
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _ETAG = re.compile(r'"[0-9a-f]{64}"')
 _D = "{DAV:}"
-_MAX_XML = 512 * 1024
+_MAX_XML = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def parse_listing(body, path):
             continue
         name = href.removeprefix(path)
         if (not href.startswith(path) or not _NAME.fullmatch(name)
-                or len(kinds[0]) or name in rows or len(rows)>=MAX_BATCH):
+                or len(kinds[0]) or name in rows or len(rows)>=MAX_ITEMS):
             raise ValueError("invalid fixture resource response")
         rows[name] = etag
     if generation is None:
@@ -91,12 +92,29 @@ def parse_listing(body, path):
     return generation, rows
 
 
-def capture_observed(request, *, account, collection):
+def _known(journal, account, collection, rows):
+    """Contents from the journal; capture_observed checks them like an answer."""
+    found = {}
+    with closing(journal._connect()) as db:
+        db.execute("BEGIN")
+        for name, etag in rows.items():
+            try:
+                found[name] = journal._recover_in(db, account, collection, name, etag).decode("utf-8")
+            except KeyError:
+                pass
+    return found
+
+
+def capture_observed(request, *, account, collection, journal=None):
     """Capture matching observed representations, not an atomic DAV snapshot.
 
     request is the existing authenticated synthetic fixture transport; its
     expected-status contract must raise on failure. No request is sent to an
     arbitrary URL. Repeated listings detect some changes, not ABA races.
+
+    An ETag is the checksum of the contents. With a journal, contents that it
+    already holds under the listed ETag are taken from there instead of being
+    read from the server again.
     """
     path = _scope(account, collection)
     def listing():
@@ -104,15 +122,19 @@ def capture_observed(request, *, account, collection):
                           expected=207, HTTP_DEPTH="1")
         return parse_listing(body, path)
     generation, rows = listing()
+    known = {} if journal is None else _known(journal, account, collection, rows)
     revisions = []
     total = 0
     for name, etag in sorted(rows.items()):
-        headers, body = request("GET", path+name, expected=200)
+        if name in known:
+            headers, body = {"ETag": etag}, known.pop(name)
+        else:
+            headers, body = request("GET", path+name, expected=200)
         if type(body) is not str or len(body)>MAX_PAYLOAD:
             raise ValueError("invalid fixture representation")
         raw = body.encode("utf-8")
         total += len(raw)
-        if (len(raw)>MAX_PAYLOAD or total>MAX_BATCH_BYTES
+        if (len(raw)>MAX_PAYLOAD or total>MAX_COLLECTION_BYTES
                 or headers.get("ETag")!=etag
                 or '"'+sha256(raw).hexdigest()+'"'!=etag):
             raise ValueError("fixture representation changed or exceeded bounds")

@@ -4,23 +4,20 @@
 A preview lists every change before anything is written:
  - "change": the item goes back to its earlier version;
  - "bring_back": the server says that the item is gone, and it is created again;
- - "remove": only in an undo, an item that DAV itself brought back;
- - added items, which are newer than the earlier state, are listed and kept.
+ - "remove": only in an undo, an item that DAV itself brought back.
+Items that are kept as they are now are listed with the reason.
 
-Items are written one after another with guarded_restore, so each has its own
-checks and its own note. The first item that does not end as "restored" stops
-the run. The result then says what is done, where it stopped, and what was
-not started. Nothing is rolled back by itself: a person can undo the finished
-part, or make a new preview for the rest.
+The restore is one step on the server: all of the preview or nothing of it.
+It happens only when the collection is still exactly as the preview showed it.
+See engine for how, and write_fence for why it cannot arrive late.
 
-Limits: at most 64 items and 8 MiB, like every observation. Other devices can
-see the collection half restored while a run is going.
+Limits: at most 10,000 items and 64 MiB, like every observation.
 """
 from dataclasses import dataclass
 
-from . import restore_attempts
-from .dav_observation import _scope, capture_observed
-from .guarded_restore import _TYPES, _finish, _read, write_item
+from . import restore_attempts, write_fence
+from .dav_observation import _LIST_REQUEST, _known, _scope, capture_observed
+from .guarded_restore import _TYPES, _finish, _read, _settle
 from .observation_history import _validate, record_observation, verify_observation_receipt
 from .policy_gate import FixturePolicyGate
 from .restore_attempts import ABSENT
@@ -54,12 +51,10 @@ class CollectionPreview:
 class CollectionResult:
     status: str
     reason: str
-    done: tuple[str, ...] = ()
-    stopped_at: str | None = None
-    not_started: tuple[str, ...] = ()
+    # Name this run to undo it.
     run_id: str | None = None
     safety_receipt_id: str | None = None
-    # True when the run could not be closed. Use settle_attempt.
+    # True when the outcome is not known yet. Use settle_attempt.
     run_open: bool = False
 
 
@@ -70,8 +65,9 @@ def _leave(names):
     return names
 
 
-def _action(before, target):
-    return "remove" if target == ABSENT else "bring_back" if before == ABSENT else "change"
+def _step(name, before, target):
+    action = "remove" if target == ABSENT else "bring_back" if before == ABSENT else "change"
+    return Step(action, name, before, target)
 
 
 def preview_collection_restore(journal, request, current, *, account, collection,
@@ -98,67 +94,92 @@ def preview_collection_restore(journal, request, current, *, account, collection
             before = now.get(name) or _read(request, _scope(account, collection) + name)[0]
             if name not in now and before != ABSENT:
                 raise ValueError("resource not confirmed as deleted")
-            steps.append(Step(_action(before, target), name, before, target))
-    return _preview(account, collection, current, receipt_id, False, steps, unchanged, kept, leave)
+            steps.append(_step(name, before, target))
+    return _preview(journal, current, receipt_id, False, steps, unchanged, kept, leave)
 
 
 def preview_collection_undo(journal, request, current, *, account, collection, run_id, leave=()):
-    """List what would undo one run: only the items that the run restored.
-
-    An item that changed after the run is kept as it is now.
-    """
+    """List what would undo one run. Items that changed after it are kept."""
     leave = _leave(leave)
     _validate(journal, current, account, collection)
+    run, outcome = restore_attempts.get_run(journal, account=account, collection=collection, run_id=run_id)
+    if outcome is None:
+        raise ValueError("fixture run is not settled")
+    if outcome not in ("restored", "differs"):
+        raise ValueError("fixture run changed nothing")
     now = {r.resource: r.revision for r in current.revisions}
     steps, kept = [], []
-    for item, outcome in restore_attempts.run_items(
-            journal, account=account, collection=collection, run_id=run_id):
-        name = item.resource
-        if outcome is None:
-            raise ValueError("fixture run has an unsettled item")
-        if outcome != "restored":
-            continue
+    for name, before, target in run.steps:
         found = now.get(name) or _read(request, _scope(account, collection) + name)[0]
         if found is None:
             raise ValueError("resource cannot be read")
         if name in leave:
             kept.append((name, "left_on_request"))
-        elif found != item.target_revision:
+        elif found != target:
             kept.append((name, "changed_later"))
         else:
-            steps.append(Step(_action(item.target_revision, item.before), name,
-                              item.target_revision, item.before))
-    return _preview(account, collection, current, run_id, True, steps, [], kept, leave)
+            steps.append(_step(name, target, before))
+    return _preview(journal, current, run_id, True, steps, [], kept, leave)
 
 
-def _preview(account, collection, current, source, undo, steps, unchanged, kept, leave):
-    return CollectionPreview(account, collection, current.generation, source, undo,
+def _preview(journal, current, source, undo, steps, unchanged, kept, leave):
+    # An event that was moved or copied to another name is still there. The
+    # server would refuse a second one with the same UID, and so the whole run.
+    wanted = {s.resource: s.target for s in steps if s.action == "bring_back"}
+    if wanted:
+        replaced = {s.resource for s in steps}
+        present = set().union(*(_uids(r.payload.decode("utf-8")) for r in current.revisions
+                                if r.resource not in replaced))
+        for name, text in _known(journal, current.account, current.collection, wanted).items():
+            if _uids(text) & present:
+                steps = [s for s in steps if s.resource != name]
+                kept.append((name, "present_under_another_name"))
+    return CollectionPreview(current.account, current.collection, current.generation, source, undo,
                              tuple(sorted(steps, key=lambda s: s.resource)),
                              tuple(sorted(unchanged)), tuple(sorted(kept)), leave)
 
 
-def apply_collection(gate, request, preview, *, policy_revision, actor, device, now):
-    """Apply one reviewed preview, item by item.
+def _uids(text):
+    """UIDs of the events, tasks or contacts; an alarm has a UID of its own."""
+    found, inside = set(), []
+    for line in text.replace("\r\n ", "").replace("\r\n\t", "").split("\r\n"):
+        name, _, value = line.partition(":")
+        name = name.partition(";")[0].upper()
+        if name == "BEGIN":
+            inside.append(value.upper())
+        elif name == "END":
+            inside = inside[:-1]
+        elif name == "UID" and len(inside) == (1 if inside[:1] == ["VCARD"] else 2):
+            found.add(value)
+    return found
 
-    status is "restored", "nothing_to_do", "refused" (nothing was written) or
-    "stopped" (look at done, stopped_at and not_started).
+
+def apply_collection(gate, request, preview, *, policy_revision, actor, device, now):
+    """Apply one reviewed preview in one step.
+
+    status is "restored", "nothing_to_do", "refused" (nothing was sent),
+    "not_applied" (nothing was changed) or "unconfirmed". Results carry no
+    item contents.
     """
     if not isinstance(gate, FixturePolicyGate) or type(preview) is not CollectionPreview:
         raise ValueError("invalid fixture restore request")
     journal = gate._store.journal
     scope = dict(account=preview.account, collection=preview.collection)
-    who = dict(policy_revision=policy_revision, actor=actor, device=device, now=now)
-
-    # Every permission that the run will need, before the first write.
+    path = _scope(**scope)
     needed = ["recover"] + ["write"] * any(s.action != "remove" for s in preview.steps) \
         + ["delete"] * any(s.action == "remove" for s in preview.steps)
-    for action in needed:
-        decision = gate.authorize(revision=policy_revision, actor=actor, device=device,
-                                  action=action, now=now, **scope)
-        if not decision.allowed:
-            return CollectionResult("refused", decision.reason)
+
+    def refusal():
+        for action in needed:
+            decision = gate.authorize(revision=policy_revision, actor=actor, device=device,
+                                      action=action, now=now, **scope)
+            if not decision.allowed:
+                return decision.reason
+        return None
+    if reason := refusal():
+        return CollectionResult("refused", reason)
     try:
-        current = capture_observed(request, **scope)
+        current = capture_observed(request, journal=journal, **scope)
         rebuilt = (preview_collection_undo(journal, request, current, run_id=preview.source,
                                            leave=preview.leave, **scope) if preview.undo else
                    preview_collection_restore(journal, request, current, receipt_id=preview.source,
@@ -170,25 +191,33 @@ def apply_collection(gate, request, preview, *, policy_revision, actor, device, 
     if not preview.steps:
         return CollectionResult("nothing_to_do", "no_write_needed")
     try:
+        headers, _ = request("PROPFIND", path, _LIST_REQUEST, expected=207, HTTP_DEPTH="0",
+                             **{write_fence.HEADER: write_fence.CHECK})
+    except Exception:
+        headers = None
+    if not write_fence.guards(journal, headers):
+        return CollectionResult("refused", "no_write_fence")
+    try:
         safety = record_observation(journal, current, **scope)
+    except Exception:
+        return CollectionResult("refused", "current_version_not_preserved")
+    try:
         run = restore_attempts.start(
             journal, resource=restore_attempts.RUN, before=preview.observed_generation,
-            target_revision=preview.source, safety_receipt_id=safety, started_at=now, **scope)
+            target_revision=preview.source, safety_receipt_id=safety, started_at=now,
+            steps=tuple((s.resource, s.before, s.target) for s in preview.steps), **scope)
     except restore_attempts.UnsettledAttempt:
-        return CollectionResult("refused", "earlier_attempt_unsettled")
+        return CollectionResult("refused", "earlier_attempt_unsettled", None, safety)
     except Exception:
-        return CollectionResult("refused", "attempt_not_recorded")
-
-    done = []
-    for step in preview.steps:
-        # The run has stored the whole collection, so each step only needs to
-        # look at its own item. It must still be as the preview showed it.
-        result = write_item(gate, request, resource=step.resource, before=step.before, target=step.target,
-                            safety_receipt_id=safety, run_id=run.attempt_id, **scope, **who)
-        if result.status != "restored":
-            rest = tuple(s.resource for s in preview.steps[len(done) + 1:])
-            return CollectionResult("stopped", result.reason, tuple(done), step.resource, rest, run.attempt_id,
-                                    safety, not _finish(journal, run, "stopped"))
-        done.append(step.resource)
-    return CollectionResult("restored", "verified_by_read", tuple(done), None, (), run.attempt_id,
-                            safety, not _finish(journal, run, "restored"))
+        return CollectionResult("refused", "attempt_not_recorded", None, safety)
+    if reason := refusal():
+        return CollectionResult("refused", reason, run.attempt_id, safety,
+                                not _finish(journal, run, "not_sent"))
+    try:
+        request("POST", path, expected=204, HTTP_IF_MATCH=run.before,
+                **{write_fence.HEADER: run.attempt_id})
+    except Exception:
+        # _settle finds out what happened; the error text may hold private data.
+        pass
+    status, reason, still_open = _settle(journal, request, run)
+    return CollectionResult(status, reason, run.attempt_id, safety, still_open)

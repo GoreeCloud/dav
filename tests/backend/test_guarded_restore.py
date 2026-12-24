@@ -13,13 +13,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from services.dav_policy.dav_observation import capture_observed
 from services.dav_policy.encrypted_recovery import FixturePayloadCodec
 from services.dav_policy.family_spaces import FamilyPolicyStore
+from services.dav_policy.guarded_restore import write_item
 from services.dav_policy.guarded_restore import apply_observed_restore
 from services.dav_policy.observation_history import record_observation, verify_observation_receipt  # noqa: F401
 from services.dav_policy.observed_restore import preview_observed_restore
 from services.dav_policy.policy_gate import FixturePolicyGate
 from services.dav_policy.privacy import Grant
-from services.dav_policy.recovery import RecoveryJournal
+from services.dav_policy.recovery import RecoveryJournal, Revision  # noqa: F401
 from services.dav_policy.write_fence import WriteFence
+from services.dav_policy.engine import DavEngine
 
 spec = importlib.util.spec_from_file_location(
     "guarded_restore_fixture", Path(__file__).with_name("test_installed_roundtrip.py"))
@@ -48,7 +50,7 @@ class GuardedRestoreTests(unittest.TestCase):
         self.journal = RecoveryJournal(
             Path(temp.name) / "history.sqlite",
             codec=FixturePayloadCodec(AESGCM.generate_key(bit_length=256)))
-        self.fence = self.f.app = WriteFence(self.f.app, self.journal)
+        self.fence = self.f.app = WriteFence(DavEngine(self.f.cfg), self.journal)
         self.addCleanup(self.fence.close)
         self.store = FamilyPolicyStore(self.journal)
         self.store.create(**SCOPE)
@@ -259,6 +261,34 @@ class GuardedRestoreTests(unittest.TestCase):
         result = self.apply(replace(self.preview(), resource="a.txt"))
         self.assertNoWrite(result)
         self.assertEqual(result.reason, "unsupported_resource_type")
+
+    def write(self, before, actor="parent"):
+        return write_item(self.gate, self.request, resource="a.ics", before=before,
+                          target=self.old.revisions[0].revision, safety_receipt_id=self.receipt,
+                          policy_revision=self.policy, actor=actor, device="phone", now=10, **SCOPE)
+
+    def current(self):
+        return {r.resource: r.revision for r in self.capture().revisions}["a.ics"]
+
+    def test_single_write_needs_permission(self):
+        self.grant("write", "recover")
+        self.assertEqual(self.write(self.current(), actor="stranger").reason, "no_grant")
+        self.assertEqual(self.sent, [])
+
+    def test_single_write_looks_at_the_item_first(self):
+        self.grant("write", "recover")
+        old = self.current()
+        record_observation(self.journal, self.capture(), **SCOPE)
+        self.change("Edited meanwhile")
+        result = self.write(old)
+        self.assertNoWrite(result)
+        self.assertEqual(result.reason, "item_changed_after_preview")
+
+    def test_single_write_needs_the_replaced_version_in_the_history(self):
+        self.grant("write", "recover")
+        result = self.write(self.current())
+        self.assertNoWrite(result)
+        self.assertEqual(result.reason, "current_version_not_preserved")
 
 
 if __name__ == "__main__":

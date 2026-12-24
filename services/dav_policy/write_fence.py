@@ -10,6 +10,9 @@ its note, while its write is still on the way. The fence makes that safe:
    engine has answered;
  - closing a note that was never marked shuts the door in the same step.
 
+For a run the request has no body. The fence takes the contents from the
+journal, as the note names them, and hands them to the engine as a Plan.
+
 So a closed note is final. A note whose write is with the engine right now
 cannot be closed, unless the server process that took it is gone.
 
@@ -33,6 +36,14 @@ from .recovery import MAX_PAYLOAD
 HEADER = "HTTP_X_GOREECLOUD_ATTEMPT"
 SEEN = "X-GoreeCloud-Fence"
 CHECK = "check"
+PLAN = "goreecloud.restore_plan"
+
+
+class Plan:
+    """What a run writes: (name, text or None to remove). Shows nothing in logs."""
+
+    def __init__(self, steps):
+        self.steps = steps
 
 
 def _lock_path(journal, instance):
@@ -89,7 +100,7 @@ class WriteFence:
         attempt_id = environ.pop(HEADER, None)
         if attempt_id is None:
             return self._app(environ, start_response)
-        if attempt_id == CHECK and environ["REQUEST_METHOD"] == "GET":
+        if attempt_id == CHECK and environ["REQUEST_METHOD"] in ("GET", "PROPFIND"):
             return self._app(environ, answer)
         attempt = self._admit(environ, attempt_id)
         if attempt is None:
@@ -121,17 +132,20 @@ class WriteFence:
             absent = restore_attempts.ABSENT
 
             def matches(attempt):
+                if attempt.resource == restore_attempts.RUN:
+                    if (resource or body or environ["REQUEST_METHOD"] != "POST"
+                            or environ.get("HTTP_IF_MATCH") != attempt.before):
+                        return False
+                    environ[PLAN] = Plan([(name, None if target == absent else self._journal.recover(
+                        account, collection, name, target).decode("utf-8")) for name, _, target in attempt.steps])
+                    return True
                 if attempt.resource != resource:
                     return False
-                if attempt.target_revision == absent:
-                    method, content = "DELETE", b""
-                else:
-                    method, content = "PUT", body
-                    if '"' + sha256(body).hexdigest() + '"' != attempt.target_revision:
-                        return False
+                if '"' + sha256(body).hexdigest() + '"' != attempt.target_revision:
+                    return False
                 conditions = (environ.get("HTTP_IF_MATCH"), environ.get("HTTP_IF_NONE_MATCH"))
                 expected = (None, "*") if attempt.before == absent else (attempt.before, None)
-                return environ["REQUEST_METHOD"] == method and body == content and conditions == expected
+                return environ["REQUEST_METHOD"] == "PUT" and conditions == expected
             return restore_attempts.admit(self._journal, account=account, collection=collection,
                                           attempt_id=attempt_id, instance=self.instance, matches=matches)
         except Exception:

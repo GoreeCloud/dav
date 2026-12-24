@@ -5,9 +5,9 @@ The note is stored before the write. If the program stops at any point after
 that, the attempt stays open and names the item to check. While it is open,
 no other restore of the same item can start.
 
-A restore of a whole collection is a run. The run has a note of its own, with
-"*" as its item, and every item note names the run. While a run is open, only
-its own items can be written.
+A restore of a whole collection is a run. Its note has "*" as its item and
+lists every step. While it is open, no other restore in the collection can
+start.
 
 An attempt has a "started" row and later a "finished" row. In between, the
 write fence adds "admitted" when it hands the write to the storage engine and
@@ -28,7 +28,7 @@ from .encrypted_recovery import FixturePayloadCodec
 from .recovery import MAX_ATTEMPTS, RecoveryJournal
 from .snapshots import _identifier
 
-OUTCOMES = frozenset({"restored", "not_applied", "differs", "not_sent", "stopped"})
+OUTCOMES = frozenset({"restored", "not_applied", "differs", "not_sent"})
 RUN = "*"
 ABSENT = "absent"
 _TABLES = {"started": "restore_attempts", "finished": "restore_attempts",
@@ -51,7 +51,8 @@ class Attempt:
     target_revision: str
     safety_receipt_id: str
     started_at: int
-    run_id: str | None = None
+    # For a run: (item, before, target) for each item.
+    steps: tuple[tuple[str, str, str], ...] = ()
 
 
 def _journal(journal):
@@ -76,6 +77,10 @@ def _row(journal, db, scope, attempt_id, stage):
     return json.loads(journal._decode(("restore-attempt", *scope, attempt_id, stage), *row))
 
 
+def _attempt(scope, attempt_id, fields):
+    return Attempt(*scope, attempt_id, **fields | {"steps": tuple(map(tuple, fields["steps"]))})
+
+
 def _open_in(journal, db, scope, only=None):
     ids = [row[0] for row in db.execute(
         "SELECT attempt_id FROM restore_open WHERE account=? AND collection=? ORDER BY attempt_id", scope)]
@@ -85,7 +90,7 @@ def _open_in(journal, db, scope, only=None):
             fields = _row(journal, db, scope, attempt_id, "started")
             if fields is None:
                 raise ValueError("fixture attempt is damaged")
-            found.append(Attempt(*scope, attempt_id, **fields))
+            found.append(_attempt(scope, attempt_id, fields))
     return tuple(found)
 
 
@@ -112,37 +117,42 @@ def open_attempts(journal, *, account, collection):
 
 
 def start(journal, *, account, collection, resource, before, target_revision,
-          safety_receipt_id, started_at, run_id=None):
+          safety_receipt_id, started_at, steps=()):
     """Store the note, or refuse while an open attempt stands in the way."""
     _journal(journal)
     scope = _identifier(account), _identifier(collection)
-    for value in (resource, before, target_revision, safety_receipt_id, *([run_id] if run_id else [])):
+    for value in (resource, before, target_revision, safety_receipt_id, *(value for step in steps for value in step)):
         _identifier(value)
     if type(started_at) is not int or started_at < 0:
         raise ValueError("invalid fixture time")
+    if bool(steps) != (resource == RUN):
+        raise ValueError("invalid fixture steps")
     attempt = Attempt(*scope, secrets.token_hex(16), resource, before, target_revision,
-                      safety_receipt_id, started_at, run_id)
+                      safety_receipt_id, started_at, steps)
     with closing(journal._connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         for other in _open_in(journal, db, scope):
-            own_run = other.resource == RUN and other.attempt_id == run_id
-            if other.resource == resource or resource == RUN or (other.resource == RUN and not own_run):
+            if other.resource == resource or RUN in (resource, other.resource):
                 raise UnsettledAttempt()
-        if db.execute("SELECT count(*) FROM restore_attempts WHERE stage='started'").fetchone()[0] >= MAX_ATTEMPTS:
+        if journal._rows(db, "restore_attempts") >= 2 * MAX_ATTEMPTS:
             raise ValueError("fixture attempt capacity reached")
         _insert(journal, db, scope, attempt.attempt_id, "started", {
             "resource": resource, "before": before, "target_revision": target_revision,
-            "safety_receipt_id": safety_receipt_id, "started_at": started_at, "run_id": run_id})
+            "safety_receipt_id": safety_receipt_id, "started_at": started_at, "steps": steps})
         db.execute("INSERT INTO restore_open VALUES (?,?,?)", (*scope, attempt.attempt_id))
     return attempt
 
 
 def finish(journal, attempt, outcome):
-    """Close an open attempt with a known outcome. It cannot be changed later."""
+    """Close an open attempt with a known outcome. It cannot be changed later.
+
+    A power cut right after this can open the attempt again. That only means
+    settling it once more.
+    """
     _journal(journal)
     if outcome not in OUTCOMES:
         raise ValueError("invalid fixture attempt")
-    with closing(journal._connect()) as db, db:
+    with closing(journal._connect(flush=False)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _still_open(journal, db, attempt)
         _close(journal, db, attempt, outcome)
@@ -151,7 +161,7 @@ def finish(journal, attempt, outcome):
 def admit(journal, *, account, collection, attempt_id, instance, matches):
     """For the write fence: mark an open attempt as handed to the engine.
 
-    Returns the attempt once. None when it is closed, unknown, a run, already
+    Returns the attempt once. None when it is closed, unknown, already
     admitted, or not the write that matches accepts.
     """
     _journal(journal)
@@ -159,7 +169,7 @@ def admit(journal, *, account, collection, attempt_id, instance, matches):
     with closing(journal._connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         found = _open_in(journal, db, scope, _identifier(attempt_id))
-        if (not found or found[0].resource == RUN or not matches(found[0])
+        if (not found or not matches(found[0])
                 or _row(journal, db, scope, attempt_id, "admitted") is not None):
             return None
         _insert(journal, db, scope, attempt_id, "admitted", {"instance": instance})
@@ -167,8 +177,11 @@ def admit(journal, *, account, collection, attempt_id, instance, matches):
 
 
 def mark_ended(journal, attempt):
-    """For the write fence: the engine has answered and is done with the write."""
-    with closing(journal._connect()) as db, db:
+    """For the write fence: the engine has answered and is done with the write.
+
+    If a power cut loses this row, the server is gone too, which says the same.
+    """
+    with closing(journal._connect(flush=False)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _insert(journal, db, (attempt.account, attempt.collection), attempt.attempt_id, "ended", {})
 
@@ -214,20 +227,14 @@ def outcome(journal, *, account, collection, attempt_id):
         return None if finished is None else finished["outcome"]
 
 
-def run_items(journal, *, account, collection, run_id):
-    """The items of one run with their outcomes, None while an item is open."""
+def get_run(journal, *, account, collection, run_id):
+    """One run and its outcome, None while it is open."""
     _journal(journal)
     scope = _identifier(account), _identifier(collection)
     with closing(journal._connect()) as db:
         db.execute("BEGIN")
-        run = _row(journal, db, scope, _identifier(run_id), "started")
-        if run is None or run["resource"] != RUN:
+        fields = _row(journal, db, scope, _identifier(run_id), "started")
+        if fields is None or fields["resource"] != RUN:
             raise KeyError("restore run unavailable")
-        items = []
-        for attempt_id, in db.execute("SELECT attempt_id FROM restore_attempts WHERE account=? "
-                                      "AND collection=? AND stage='started'", scope).fetchall():
-            fields = _row(journal, db, scope, attempt_id, "started")
-            if fields.get("run_id") == run_id:
-                finished = _row(journal, db, scope, attempt_id, "finished")
-                items.append((Attempt(*scope, attempt_id, **fields), finished and finished["outcome"]))
-    return tuple(sorted(items, key=lambda item: item[0].resource))
+        finished = _row(journal, db, scope, run_id, "finished")
+        return _attempt(scope, run_id, fields), finished and finished["outcome"]

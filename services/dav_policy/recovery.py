@@ -16,11 +16,20 @@ from contextlib import closing
 from .snapshots import _identifier
 
 MAX_PAYLOAD = 1024 * 1024
+# One conflict, or one direct record call.
 MAX_BATCH = 64
 MAX_BATCH_BYTES = 8 * 1024 * 1024
+# One observation of a whole collection.
+MAX_ITEMS = 10_000
+MAX_COLLECTION_BYTES = 64 * 1024 * 1024
+MAX_RECEIPT = 4 * 1024 * 1024
+# The whole journal.
 MAX_RECORDS = 4096
-MAX_ATTEMPTS = 2048
-MAX_STORED_BYTES = 64 * 1024 * 1024
+MAX_REVISIONS = 200_000
+MAX_ATTEMPTS = 200_000
+MAX_STORED_BYTES = 1024 * 1024 * 1024
+_COUNTED = ("revisions", "conflict_receipts", "conflict_decisions", "family_policies",
+            "observation_receipts", "restore_attempts", "restore_progress")
 
 @dataclass(frozen=True)
 class Revision:
@@ -47,6 +56,8 @@ class RecoveryJournal:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             os.close(fd)
         with closing(self._connect()) as db, db:
+            if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+                raise ValueError("fixture journal needs local storage")
             db.execute("""CREATE TABLE IF NOT EXISTS revisions (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               resource TEXT NOT NULL, revision TEXT NOT NULL,
@@ -114,6 +125,22 @@ class RecoveryJournal:
               payload BLOB NOT NULL, digest TEXT NOT NULL,
               PRIMARY KEY(account, collection)
             ) WITHOUT ROWID""")
+            # Rows and bytes per table, kept by the database itself. Adding
+            # them up again for every write is slow in a large journal.
+            known = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','trigger')")}
+            db.execute("""CREATE TABLE IF NOT EXISTS journal_totals (
+              name TEXT PRIMARY KEY, rows INTEGER NOT NULL, bytes INTEGER NOT NULL
+            ) WITHOUT ROWID""")
+            for table in _COUNTED:
+                if f"total_{table}_insert" in known:
+                    continue
+                db.execute(f"INSERT OR REPLACE INTO journal_totals SELECT '{table}', count(*), "
+                           f"coalesce(sum(length(payload)),0) FROM {table}")
+                for event, rows, size in (("INSERT", "+1", "+length(NEW.payload)"),
+                                          ("DELETE", "-1", "-length(OLD.payload)"),
+                                          ("UPDATE", "", "+length(NEW.payload)-length(OLD.payload)")):
+                    db.execute(f"CREATE TRIGGER total_{table}_{event.lower()} AFTER {event} ON {table} BEGIN "
+                               f"UPDATE journal_totals SET rows=rows{rows}, bytes=bytes{size} WHERE name='{table}'; END")
             fmt = self.codec.format_id if self.codec else "plaintext-fixture-v1"
             marker = db.execute("SELECT format,key_check FROM journal_format WHERE singleton=1").fetchone()
             if marker is None:
@@ -132,15 +159,26 @@ class RecoveryJournal:
                 or info.st_uid != os.getuid() or info.st_nlink != 1):
             raise ValueError("private regular fixture database required")
 
-    def _connect(self):
+    def _connect(self, *, flush=True):
+        """flush=False is for rows whose loss in a power cut is on the safe side.
+
+        They still reach the disk before any later row that is flushed.
+        """
         self._check_file()
-        return sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=5)
+        # Every operation opens the journal anew. Folding the write-ahead log
+        # into the main file each time would cost more than the write itself.
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        db.execute(f"PRAGMA synchronous={'FULL' if flush else 'NORMAL'}")
+        return db
 
     @staticmethod
     def _stored_bytes(db):
-        return sum(db.execute(f"SELECT coalesce(sum(length(payload)),0) FROM {table}").fetchone()[0]
-                   for table in ("revisions", "conflict_receipts", "conflict_decisions", "family_policies", "observation_receipts",
-                                 "restore_attempts", "restore_progress"))
+        return db.execute("SELECT sum(bytes) FROM journal_totals").fetchone()[0]
+
+    @staticmethod
+    def _rows(db, table):
+        return db.execute("SELECT rows FROM journal_totals WHERE name=?", (table,)).fetchone()[0]
 
     @staticmethod
     def _reserved_bytes(db):
@@ -168,7 +206,8 @@ class RecoveryJournal:
     def record(self, account: str, collection: str, revisions):
         self._record(account, collection, revisions)
 
-    def _record(self, account: str, collection: str, revisions, *, receipt=None, observation_receipt=None):
+    def _record(self, account: str, collection: str, revisions, *, receipt=None, observation_receipt=None,
+                max_items=MAX_BATCH, max_bytes=MAX_BATCH_BYTES):
         """Internal fixture transaction; persist variants and receipt together."""
         account, collection = _identifier(account), _identifier(collection)
         if receipt is not None:
@@ -182,20 +221,20 @@ class RecoveryJournal:
                 raise ValueError("ambiguous fixture receipt")
             receipt_id, receipt_payload = observation_receipt
             if (self.codec is None or type(receipt_payload) is not bytes
-                    or len(receipt_payload) > MAX_PAYLOAD
+                    or len(receipt_payload) > MAX_RECEIPT
                     or sha256(receipt_payload).hexdigest() != receipt_id):
                 raise ValueError("invalid observation receipt")
         items = []
         size = 0
         for r in revisions:
-            if len(items) >= MAX_BATCH or not isinstance(r, Revision):
+            if len(items) >= max_items or not isinstance(r, Revision):
                 raise ValueError("invalid revision batch")
             _identifier(r.resource)
             _identifier(r.revision)
             if not isinstance(r.payload, bytes) or len(r.payload) > MAX_PAYLOAD:
                 raise ValueError("invalid revision payload")
             size += len(r.payload)
-            if size > MAX_BATCH_BYTES:
+            if size > max_bytes:
                 raise ValueError("revision batch too large")
             items.append(r)
         if not items and observation_receipt is None:
@@ -203,7 +242,7 @@ class RecoveryJournal:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             used = self._stored_bytes(db)
-            count = db.execute("SELECT count(*) FROM revisions").fetchone()[0]
+            count = self._rows(db, "revisions")
             for r in items:
                 key = (account, collection, r.resource, r.revision)
                 old = db.execute("SELECT payload,digest FROM revisions WHERE account=? AND collection=? AND resource=? AND revision=?", key).fetchone()
@@ -211,7 +250,7 @@ class RecoveryJournal:
                     if self._decode(key, *old) != r.payload:
                         raise ValueError("revision identity collision")
                     continue
-                if count >= MAX_RECORDS:
+                if count >= MAX_REVISIONS:
                     raise ValueError("fixture capacity reached")
                 stored = self.codec.seal(key, r.payload) if self.codec else r.payload
                 used = self._check_capacity(db, used, stored)
