@@ -2,7 +2,7 @@
 
 | Step | State |
 | --- | --- |
-| 1. Safe building blocks: history, restore, permissions, export | In progress. Restoring a whole collection is next |
+| 1. Safe building blocks: history, restore, permissions, export | In progress. Restore works for up to 64 items; large collections and late answers are next |
 | 2. Server: real sign-in, management API, production web server, backup | Not started |
 | 3. DAV Admin and command line | Not started |
 | 4. DAV Connect for Android | Source review in progress, not in this repository |
@@ -13,4 +13,4 @@
 A release needs a vulnerability check of the exact version, a tested restore from backup, accessibility checks, and working connections to the [platform systems](INTEGRATIONS.md) that apply.
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-24T13:08:49Z.
+Internal document revision: rev.3. Last edited: 2026-12-24T13:51:31Z.

@@ -4,6 +4,7 @@ There is no release yet.
 
 ## December 24, 2026
 
+- A whole calendar or address book can go back to an earlier state. A preview lists every change first, the result says what was done and what was not, and the whole restore can be undone.
 - Every restore leaves a lasting, encrypted note before it writes. After a crash the note names the item to check, and no other restore of that item can start until someone settles it. Settling only reads the item.
 
 ## December 23, 2026
@@ -20,4 +21,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-24T13:08:49Z.
+Internal document revision: rev.3. Last edited: 2026-12-24T13:51:31Z.

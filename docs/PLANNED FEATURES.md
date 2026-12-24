@@ -5,7 +5,7 @@ None of this exists yet. The order can change.
 | Feature | Accepted when |
 | --- | --- |
 | Late answers | A write that the server applies after the connection was lost cannot turn a settled note into a wrong one |
-| Restore a whole collection | Every change is previewed, all can be undone, and a stop halfway is reported clearly |
+| Large collections | A calendar with thousands of items is captured, previewed and restored in a reasonable time |
 | Real sign-in | GoreeCloud Identity says who is asking, and two families cannot reach each other's data |
 | Management API and command line | Everything a person can do in the interface also works from scripts |
 | DAV Admin | A web interface for collections, devices, permissions, history and backups, usable by keyboard and screen reader |
@@ -17,4 +17,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-24T13:08:49Z.
+Internal document revision: rev.3. Last edited: 2026-12-24T13:51:31Z.
