@@ -30,6 +30,31 @@ jobs:
       - name: Remove one safeguard at a time
         run: '"$RUNNER_TEMP/dav/test/bin/python" -B tests/backend/sabotage_guarded_restore.py'
 
+  # Records every write to a small disk and rebuilds it as after a power cut.
+  power:
+    name: Power cut
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the kernel module that records writes
+        run: |
+          sudo modprobe dm-log-writes || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe dm-log-writes
+          }
+      - run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Cut the power during restores
+        run: sudo "$RUNNER_TEMP/dav/test/bin/python" -B tests/power/power_cut.py
+      - name: The same without flushes must fail
+        run: |
+          for part in engine history; do
+            sudo "$RUNNER_TEMP/dav/test/bin/python" -B tests/power/power_cut.py --break "$part"
+          done
+
   # New findings appear without any change here, so this job informs and does
   # not block a pull request. It must pass before an image is used.
   container:
