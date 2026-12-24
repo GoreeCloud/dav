@@ -24,7 +24,13 @@ TOKENS = "services/dav_policy/identity_tokens.py"
 API = "services/dav_policy/device_api.py"
 SERVER = "services/dav_policy/server.py"
 ADMIN = "services/dav_policy/admin.py"
+COPY = "services/dav_policy/snapshot_copy.py"
 GATE = "services/dav_policy/policy_gate.py"
+# Where to look first, so that most cases end after a few tests. All of the
+# other tests still run when these notice nothing.
+FIRST = {ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
+         API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"],
+         COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
     "no If-Match": ('else {"HTTP_IF_MATCH": before}', "else {}"),
@@ -163,6 +169,16 @@ CASES = {
         SERVER, '{"server": {"max_resource_size": str(MAX_PAYLOAD)}}', '{"server": {"max_resource_size": "9000000"}}'),
     "a copy of the data carries its key": (ADMIN, "    if data.resolve() in key.resolve().parents:", "    if False:"),
     "preparing replaces a key": (ADMIN, "os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", "os.O_CREAT | os.O_NOFOLLOW"),
+    "a copy does not wait for a change": (COPY, '        with site.engine._storage.acquire_lock("r"):', "        if True:"),
+    "a changed file in a copy goes unnoticed": (
+        COPY, "    if any(_checksum(path) != wanted[name] for name, path in files.items()):", "    if False:"),
+    "a missing file in a copy goes unnoticed": (COPY, "    if files.keys() != wanted.keys():", "    if False:"),
+    "a copy may hold links to other places": (COPY, "if path.is_symlink() or not", "if not"),
+    "a copy opens with any key": (
+        COPY, '            raise BadCopy("the history does not open with this key") from None', "            pass"),
+    "restoring a copy mixes with what is there": (
+        COPY, '    if any(data.iterdir()):\n        raise ValueError("the data folder is not empty")\n', ""),
+    "a removed person keeps the devices": (ADMIN, "            site.keys.revoke(key_id, now=now)", "            pass"),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -185,12 +201,12 @@ def main():
             copy = pathlib.Path(folder) / "product"
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
-            run = subprocess.run(
-                [sys.executable, "-B", "-m", "unittest", "-f", "tests/test_device_keys.py",
-                 "tests/test_identity_tokens.py", "tests/backend/test_device_access.py",
-                 "tests/backend/test_device_api.py", "tests/backend/test_server.py",
-                 *(f"tests/backend/{p.name}" for p in sorted((copy / "tests/backend").glob("test_*_restore.py")))],
-                cwd=copy, capture_output=True, text=True)
+            files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "server", "snapshot_copy")]
+            files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
+            files.sort(key=lambda file: file.stem.removeprefix("test_") not in FIRST.get(module, ()))
+            run = subprocess.run([sys.executable, "-B", "-m", "unittest", "-f", *(str(f.relative_to(copy)) for f in files)],
+                                 cwd=copy, capture_output=True, text=True)
         # Only failed tests count. The engine logs lines that start alike.
         return re.findall(r"^(?:FAIL|ERROR): (test_\w+) \(", run.stderr, re.M)
 

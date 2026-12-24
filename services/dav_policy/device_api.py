@@ -70,6 +70,16 @@ class People:
             if not db.execute("DELETE FROM identity_links WHERE person=?", (self._id(issuer, subject),)).rowcount:
                 raise KeyError("person not linked")
 
+    def unlink_actor(self, actor):
+        """True when someone was linked to this account."""
+        with closing(self._journal._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            for person, stored in db.execute("SELECT person,payload FROM identity_links").fetchall():
+                if self._open(person, stored) == actor:
+                    db.execute("DELETE FROM identity_links WHERE person=?", (person,))
+                    return True
+        return False
+
     def actor(self, issuer, subject):
         person = self._id(issuer, subject)
         with closing(self._journal._connect()) as db:
