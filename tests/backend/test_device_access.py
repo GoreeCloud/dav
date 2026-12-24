@@ -181,6 +181,16 @@ class DeviceAccessTests(unittest.TestCase):
         self.send("GET", HOME + "a.ics", expected=403, who=("ben", "phone"))
         self.send("GET", HOME + "a.ics", expected=200, who=("anna", "watch"))
 
+    def test_half_done_withdrawal_opens_nothing(self):
+        """For example when the program stopped in the middle of it."""
+        revision = self.store.current("anna", "home").revision
+        self.store.stage_revocation("anna", "home", revision, "ben", "phone")
+        for who in (("ben", "phone"), ("anna", "phone")):
+            self.send("GET", HOME + "a.ics", expected=403, who=who)
+        self.store.finish_revocation("anna", "home")
+        self.send("GET", HOME + "a.ics", expected=403, who=("ben", "phone"))
+        self.body()
+
     def test_key_and_permission_end_by_themselves(self):
         self.grant("cleo", "home", "ben", "phone", "read", until=2000)
         self.send("PROPFIND", "/cleo/home/", expected=207, who=("ben", "phone"))
