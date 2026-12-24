@@ -18,8 +18,8 @@ None is connected in real use yet. All six must work, or have a written reason w
 | Software | Role | State |
 | --- | --- | --- |
 | Radicale 3.9.4 | Storage engine | Used in tests and in the development container |
-| CalDAV and CardDAV apps | Any app that follows the standards | Not tried yet |
+| CalDAV and CardDAV apps | Any app that follows the standards | vdirsyncer 0.21.0 works in tests. No phone was tried |
 | GoreeCloud Contacts | Will use DAV through its standard interface | Not started |
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-24T19:12:49Z.
+Internal document revision: rev.3. Last edited: 2026-12-24T19:23:43Z.

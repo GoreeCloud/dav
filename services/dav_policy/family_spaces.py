@@ -129,6 +129,17 @@ class FamilyPolicyStore:
             return grants+(grant,)
         return self._transition(account, collection, expected_revision, change)
 
+    def set_grant(self, account, collection, expected_revision, grant: Grant):
+        """Give a permission, in place of an earlier one for the same device.
+
+        The earlier one stays in the history of the policy.
+        """
+        if not isinstance(grant, Grant) or grant.revoked is not False:
+            raise ValueError("invalid new grant")
+        def change(grants):
+            return tuple(g for g in grants if (g.actor, g.device) != (grant.actor, grant.device)) + (grant,)
+        return self._transition(account, collection, expected_revision, change)
+
     def revoke_grant(self, account, collection, expected_revision, actor, device):
         key = _identifier(actor), _identifier(device)
         def change(grants):

@@ -22,6 +22,8 @@ ACCESS = "services/dav_policy/access.py"
 KEYS = "services/dav_policy/device_keys.py"
 TOKENS = "services/dav_policy/identity_tokens.py"
 API = "services/dav_policy/device_api.py"
+SERVER = "services/dav_policy/server.py"
+ADMIN = "services/dav_policy/admin.py"
 GATE = "services/dav_policy/policy_gate.py"
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
@@ -149,6 +151,18 @@ CASES = {
     "a person sees the devices of everyone": (API, "for key in self._keys.list() if key.actor == actor]", "for key in self._keys.list()]"),
     "an old sign-in makes a new password": (API, "        if not 0 <= now - person.signed_in_at <= FRESH:", "        if False:"),
     "two people share an account": (API, "if person in rows or actor in (", "if person in rows or actor in () and ("),
+    "the server listens to the network": (
+        SERVER, 'if not ipaddress.ip_address(host.strip("[]")).is_loopback or not', "if not"),
+    "two servers use one data folder": (SERVER, "        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n", "        pass\n"),
+    "others can read the key file": (SERVER, " or info.st_mode & 0o077 or", " or"),
+    "a setting with a typing mistake is ignored": (
+        SERVER, '            raise BadSettings(f"unknown setting: {where}{name}")', "            pass"),
+    "names of people are in the log": (
+        SERVER, 'record.getMessage() if ours else f"{record.module}, line {record.lineno}"', "record.getMessage()"),
+    "an item too large for the history is accepted": (
+        SERVER, '{"server": {"max_resource_size": str(MAX_PAYLOAD)}}', '{"server": {"max_resource_size": "9000000"}}'),
+    "a copy of the data carries its key": (ADMIN, "    if data.resolve() in key.resolve().parents:", "    if False:"),
+    "preparing replaces a key": (ADMIN, "os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", "os.O_CREAT | os.O_NOFOLLOW"),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -174,7 +188,7 @@ def main():
             run = subprocess.run(
                 [sys.executable, "-B", "-m", "unittest", "-f", "tests/test_device_keys.py",
                  "tests/test_identity_tokens.py", "tests/backend/test_device_access.py",
-                 "tests/backend/test_device_api.py",
+                 "tests/backend/test_device_api.py", "tests/backend/test_server.py",
                  *(f"tests/backend/{p.name}" for p in sorted((copy / "tests/backend").glob("test_*_restore.py")))],
                 cwd=copy, capture_output=True, text=True)
         # Only failed tests count. The engine logs lines that start alike.

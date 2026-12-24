@@ -1,10 +1,12 @@
 # Implemented features
 
-Everything below is a tested building block that works on made-up data. None of it runs as a service, and signing in with GoreeCloud Identity is tested only with a made-up one. Python 3.12 on 64-bit Linux only.
+Everything below is tested on made-up data only. DAV can run as a server, but it is not installed anywhere, and signing in with GoreeCloud Identity is tested only with a made-up one. Python 3.12 on 64-bit Linux only.
 
 | Feature | What it does | Main limits |
 | --- | --- | --- |
-| Storage engine | Radicale 3.9.4 without web pages. Events, tasks and contacts can be created, read, changed and deleted, and survive a restart | Not tried with a real calendar app or phone |
+| Storage engine | Radicale 3.9.4 without web pages. Events, tasks and contacts can be created, read, changed and deleted, and survive a restart | Tried with vdirsyncer, not with a phone |
+| Server | One program that answers calendar apps. It listens only on its own computer; another web server brings HTTPS. It bounds slow, large and many requests, and writes no names into its log. Only one server can use a data folder | One computer, one process. No backup of its own yet |
+| Administrator's tool | Prepares the server, makes calendars and address books, gives and withdraws permissions and device passwords, and links people. Answers are JSON | Runs on the server itself. No page for it |
 | Encrypted history | Keeps earlier versions, encrypted with AES-256-GCM | Names and versions are not encrypted. No key management |
 | Restore an earlier version | Puts one item back. Needs two permissions, keeps the replaced version for undo, and is refused if another device saved first | One item at a time, or as part of a collection |
 | Bring back a deleted item | Creates it again, only after the server says it is gone. Never replaces an item, and never makes a second copy of one that was moved | One item at a time, or as part of a collection |
@@ -20,7 +22,9 @@ Everything below is a tested building block that works on made-up data. None of 
 | Diagnostics | Counts and states without names or contents | Reads test files only |
 | Development container | Runs the engine without root and lets nobody in by default | Holds the engine only. Not published |
 
-**How it is tested.** 237 tests cover our own rules, and 166 use the real engine. A separate check removes 78 safeguards of restore, access and sign-in one at a time and makes sure that a test notices each one. It all runs on every change.
+**How it is tested.** 237 tests cover our own rules, and 179 use the real engine. A separate check removes 86 safeguards of restore, access, sign-in and server one at a time and makes sure that a test notices each one. It all runs on every change.
+
+**A real calendar app.** vdirsyncer, an independent program, gets an address, a name and a device password. It finds the calendar and the address book by itself and syncs two devices with the running server. New items, changes and deletions arrive, two changes to one item are noticed and neither is lost, a reading device changes nothing, and a withdrawn one gets nothing new.
 
 **Power cuts.** A test records every write to a small ext4 disk during three restores. It then rebuilds the disk as after a power cut, at about 300 moments, also with writes that were lost or only partly done. Each time DAV must start, show the collection as it was or as it became, and settle the open note correctly. The first full run, on December 24, 2026, found no problem in 318 cuts. The same test without disk flushes must fail, and it does: 46 and 168 problems. It does not cover other file systems, or a disk that says that data is stored when it is not.
 
@@ -31,4 +35,4 @@ The reviews are by the author, not independent.
 **Known gaps in restore.** The one-step restore uses internals of Radicale 3.9.4, so every engine update needs its tests again. It needs Linux and a file system that can exchange folders; elsewhere it refuses and changes nothing. A permission withdrawn in the instant between the last check and the write does not stop that one write. Late writes were tested with a paused, a repeated and a killed request inside the test setup, not yet over a real network.
 
 ---
-Internal document revision: rev.8. Last edited: 2026-12-24T19:12:49Z.
+Internal document revision: rev.9. Last edited: 2026-12-24T19:23:43Z.

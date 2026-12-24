@@ -30,6 +30,25 @@ jobs:
       - name: Remove one safeguard at a time
         run: '"$RUNNER_TEMP/dav/test/bin/python" -B tests/backend/sabotage_guarded_restore.py'
 
+  # vdirsyncer is an independent program. It finds and syncs by itself.
+  client:
+    name: Calendar app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Install the calendar app
+        run: |
+          python3 -m venv "$RUNNER_TEMP/client"
+          "$RUNNER_TEMP/client/bin/pip" install --quiet --require-hashes --only-binary :all: -r requirements/client.txt
+      - name: Sync two devices with the running server
+        run: >
+          "$RUNNER_TEMP/dav/test/bin/python" -B tests/client/sync_two_devices.py
+          "$RUNNER_TEMP/dav/test/bin/python" "$RUNNER_TEMP/client/bin/vdirsyncer"
+
   # Records every write to a small disk and rebuilds it as after a power cut.
   power:
     name: Power cut
