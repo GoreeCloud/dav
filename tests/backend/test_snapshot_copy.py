@@ -142,9 +142,13 @@ class CopyTests(unittest.TestCase):
         def changed(text):
             manifest = json.loads((self.copy / "manifest.json").read_text())
             return (self.copy / "manifest.json").write_text(json.dumps(manifest | text))
+        (self.root / "outside").mkdir()
         for number, damage in enumerate((
                 lambda: item.write_text("x"), item.unlink, lambda: item.with_name("extra.ics").write_text("x"),
-                lambda: item.with_name("link.ics").symlink_to("/etc/passwd"), lambda: os.mkfifo(item.with_name("pipe")),
+                lambda: item.with_name("link.ics").symlink_to("/etc/passwd"),
+                # No file is new or changed here, but restoring would follow the link.
+                lambda: item.with_name("more").symlink_to(self.root / "outside", target_is_directory=True),
+                lambda: os.mkfifo(item.with_name("pipe")),
                 lambda: (self.copy / "manifest.json").unlink(), lambda: (self.copy / "manifest.json").write_text("{"),
                 lambda: changed({"version": 2}), lambda: changed({"files": []}))):
             whole = self.root / f"whole{number}"
