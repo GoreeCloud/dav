@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""For the administrator, on the server itself:
+
+    python -m services.dav_policy.admin SETTINGS COMMAND ...
+
+    prepare                                     make the data folder and the key
+    add calendar|contacts OWNER/NAME TITLE      make a calendar or address book
+    allow PERSON OWNER/NAME read|write|full [--days N] [--device NAME]
+    withdraw PERSON OWNER/NAME [--device NAME]
+    link PERSON ISSUER SUBJECT                  let someone at Identity use an account
+    unlink ISSUER SUBJECT
+    devices                                     list all device passwords
+    add-device PERSON NAME read|full [--days N] make one and show it once
+    withdraw-device ID
+
+"write" is everything but deleting. Answers are JSON. It works while the
+server runs. Whoever can run this may do everything with DAV: it needs the
+same user account and the key file.
+"""
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import time
+
+from .device_keys import FULL, READ
+from .privacy import PERSON, Grant
+from .server import BadSettings, Site, read_settings
+
+_ALLOW = {"read": READ, "write": FULL - {"delete"}, "full": FULL}
+_TAGS = {"calendar": "VCALENDAR", "contacts": "VADDRESSBOOK"}
+
+
+def _place(text):
+    owner, slash, name = text.partition("/")
+    if not slash or not owner or not name or "/" in name:
+        raise argparse.ArgumentTypeError("use OWNER/NAME")
+    return owner, name
+
+
+def _days(text):
+    days = int(text)
+    if not 1 <= days <= 3660:
+        raise argparse.ArgumentTypeError("use 1 to 3660 days")
+    return days
+
+
+def _parser():
+    parser = argparse.ArgumentParser(prog="dav-admin", usage=__doc__)
+    parser.add_argument("settings")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, *arguments, days=None, device=False):
+        sub = commands.add_parser(name)
+        for argument, options in arguments:
+            sub.add_argument(argument, **options)
+        if days:
+            sub.add_argument("--days", type=_days, default=days)
+        if device:
+            sub.add_argument("--device", default=PERSON)
+    plain, place = {}, {"type": _place}
+    command("prepare")
+    command("add", ("kind", {"choices": sorted(_TAGS)}), ("place", place), ("title", plain))
+    command("allow", ("person", plain), ("place", place), ("access", {"choices": sorted(_ALLOW)}), days=3660, device=True)
+    command("withdraw", ("person", plain), ("place", place), device=True)
+    command("link", ("person", plain), ("issuer", plain), ("subject", plain))
+    command("unlink", ("issuer", plain), ("subject", plain))
+    command("devices")
+    command("add-device", ("person", plain), ("name", plain), ("access", {"choices": ["full", "read"]}), days=366)
+    command("withdraw-device", ("id", plain))
+    return parser
+
+
+def prepare(settings):
+    """Never replaces anything that is there."""
+    data, key = Path(settings["data"]), Path(settings["key_file"])
+    if data.resolve() in key.resolve().parents:
+        # A copy of the data must not carry its own key.
+        raise BadSettings("keep the key file outside the data folder")
+    data.mkdir(mode=0o700, exist_ok=True)
+    if any(data.iterdir()):
+        raise BadSettings("the data folder is not empty")
+    with open(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as file:
+        file.write(secrets.token_bytes(32))
+        file.flush()
+        os.fsync(file.fileno())
+    (data / "history").mkdir(mode=0o700)
+    (data / "store").mkdir(mode=0o700)
+    Site(settings)
+    return {"prepared": str(data), "keep_safe": str(key)}
+
+
+def run(settings, given, *, now):
+    if given.command == "prepare":
+        return prepare(settings)
+    site = Site(settings)
+    if given.command == "add":
+        owner, name = given.place
+        site.engine.create_collection(owner, name, _TAGS[given.kind], given.title)
+        site.policies.create(owner, name)
+        return {"added": f"/{owner}/{name}/"}
+    if given.command == "allow":
+        until = now + given.days * 86400
+        policy = site.policies.current(*given.place)
+        site.policies.set_grant(*given.place, policy.revision, Grant(
+            given.person, given.device, _ALLOW[given.access], until))
+        return {"allowed": given.access, "until": until}
+    if given.command == "withdraw":
+        policy = site.policies.current(*given.place)
+        site.policies.revoke_grant(*given.place, policy.revision, given.person, given.device)
+        return {"withdrawn": True}
+    if given.command == "link":
+        site.people.link(given.issuer, given.subject, given.person)
+        return {"linked": given.person}
+    if given.command == "unlink":
+        site.people.unlink(given.issuer, given.subject)
+        return {"unlinked": True}
+    if given.command == "devices":
+        return [{"id": k.key_id, "person": k.actor, "name": k.device, "access": "full" if set(k.actions) == FULL else "read",
+                 "expires_at": k.expires_at, "active": k.usable(now)} for k in site.keys.list()]
+    if given.command == "add-device":
+        key, password = site.keys.issue(actor=given.person, device=given.name, now=now, expires_at=now + given.days * 86400,
+                                        actions=FULL if given.access == "full" else READ)
+        return {"id": key.key_id, "user": key.actor, "password": password}
+    site.keys.revoke(given.id, now=now)
+    return {"withdrawn": True}
+
+
+def main(arguments):
+    given = _parser().parse_args(arguments)
+    os.umask(0o077)
+    try:
+        answer = run(read_settings(given.settings), given, now=int(time.time()))
+    except (BadSettings, ValueError, KeyError, OSError) as problem:
+        print(f"not done: {problem}", file=sys.stderr)
+        return 1
+    print(json.dumps(answer))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The server as a program of its own, with real connections on this computer."""
+from base64 import b64encode
+import http.client
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from services.dav_policy.server import BadSettings, address, read_settings  # noqa: E402
+
+EVENT = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic fixture//EN\r\nBEGIN:VEVENT\r\nUID:{0}\r\n"
+         "DTSTAMP:20261215T000000Z\r\nDTSTART:20270115T100000Z\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+HOME = "/anna/home/"
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.port = free_port()
+        self.settings = self.root / "dav.toml"
+        self.write(listen=f"127.0.0.1:{self.port}")
+        self.admin("prepare")
+        self.admin("add", "calendar", "anna/home", "Home")
+        self.admin("allow", "anna", "anna/home", "full")
+        self.device = self.admin("add-device", "anna", "phone", "full")
+
+    def write(self, more="", **changes):
+        given = dict(data=str(self.root / "data"), key_file=str(self.root / "journal.key"), listen="127.0.0.1:1") | changes
+        self.settings.write_text("".join(f"{k} = {json.dumps(v)}\n" for k, v in given.items()) + more)
+
+    def admin(self, *arguments, code=0):
+        done = subprocess.run([sys.executable, "-B", "-m", "services.dav_policy.admin", str(self.settings), *arguments],
+                              cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, code, done.stderr)
+        self.said = done.stderr
+        return json.loads(done.stdout) if code == 0 else None
+
+    def start(self, code=None):
+        server = subprocess.Popen([sys.executable, "-B", "-m", "services.dav_policy.server", str(self.settings)],
+                                  cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (server.poll() is None and server.kill(), server.communicate()))
+        if code is None:
+            self.assertEqual(server.stdout.readline(), "ready\n")
+        else:
+            self.said = server.communicate(timeout=30)[1]
+            self.assertEqual(server.returncode, code)
+        return server
+
+    def send(self, method, path, body=None, *, expected, password=None, connection=None, user="anna", **headers):
+        connection = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        login = b64encode(f"{user}:{password or self.device['password']}".encode()).decode()
+        headers = {"Authorization": "Basic " + login, "Content-Type": "text/calendar"} | {
+            k.replace("_", "-"): v for k, v in headers.items()}
+        connection.request(method, path, body, headers)
+        answer = connection.getresponse()
+        text = answer.read().decode()
+        self.assertEqual(answer.status, expected, text)
+        self.headers = answer.headers
+        return text
+
+    def test_a_calendar_over_the_network_survives_a_restart_and_a_kill(self):
+        server = self.start()
+        self.send("PUT", HOME + "a.ics", EVENT.format("a", "Dentist"), expected=201)
+        self.assertIn("Dentist", self.send("GET", HOME + "a.ics", expected=200))
+        self.send("GET", HOME + "a.ics", expected=401, password="wrong")
+        self.send("GET", "/ben/secret/", expected=403)
+        self.send("PUT", HOME + "bad.ics", "Dentist", expected=400)
+        server.send_signal(signal.SIGTERM)
+        out, said = server.communicate(timeout=30)
+        self.assertEqual(server.returncode, 0)
+        self.assertIn("goreecloud.dav: a sign-in was refused", said)
+        self.assertIn("radicale: ", said)
+        for private in ("anna", "ben", "secret", "Dentist", self.device["password"]):
+            self.assertNotIn(private, out + said)
+        server = self.start()
+        self.send("PUT", HOME + "b.ics", EVENT.format("b", "School"), expected=201)
+        server.kill()
+        server.wait()
+        self.start()
+        self.assertIn("Dentist", self.send("GET", HOME + "a.ics", expected=200))
+        self.assertIn("School", self.send("GET", HOME + "b.ics", expected=200))
+
+    def test_apps_find_the_calendars(self):
+        self.start()
+        self.send("GET", "/.well-known/caldav", expected=301)
+        self.assertEqual(self.headers["Location"], "/")
+        ask = "<propfind xmlns='DAV:'><prop><current-user-principal/></prop></propfind>"
+        self.assertIn("/anna/", self.send("PROPFIND", "/", ask, expected=207, Depth="0"))
+        self.assertIn(HOME, self.send("PROPFIND", "/anna/", expected=207, Depth="1"))
+
+    def test_changes_by_the_administrator_count_at_once(self):
+        self.start()
+        self.send("GET", HOME, expected=200)
+        self.admin("withdraw", "anna", "anna/home")
+        self.send("GET", HOME, expected=403)
+        self.admin("allow", "anna", "anna/home", "read")
+        self.send("GET", HOME, expected=200)
+        self.send("PUT", HOME + "a.ics", EVENT.format("a", "x"), expected=403)
+        self.admin("add", "contacts", "ben/people", "People")
+        self.admin("allow", "anna", "ben/people", "read")
+        self.send("PROPFIND", "/ben/people/", expected=207)
+        self.admin("withdraw-device", self.device["id"])
+        self.send("GET", HOME, expected=401)
+        self.assertEqual([d["active"] for d in self.admin("devices")], [False])
+
+    def test_slow_clients_do_not_block_others(self):
+        """More of them than there are workers, each with a request that never ends."""
+        self.start()
+        slow = []
+        for i in range(30):
+            s = socket.create_connection(("127.0.0.1", self.port))
+            self.addCleanup(s.close)
+            s.sendall(b"PUT /anna/home/x.ics HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\nBEGIN" if i % 2 else b"GET / HT")
+            slow.append(s)
+        begin = time.monotonic()
+        for _ in range(5):
+            self.send("GET", HOME, expected=200)
+        self.assertLess(time.monotonic() - begin, 10)
+
+    def test_bounds(self):
+        self.start()
+        self.send("PUT", HOME + "big.ics", EVENT.format("big", "x" * 1_100_000), expected=412)
+        self.send("PROPFIND", HOME, expected=431, X_Long="x" * 40_000)
+        # The server may answer before everything was sent.
+        s = socket.create_connection(("127.0.0.1", self.port))
+        self.addCleanup(s.close)
+        s.sendall(b"PUT /anna/home/x.ics HTTP/1.1\r\nHost: x\r\nContent-Length: 5000000\r\n\r\n")
+        self.assertIn(b" 413 ", s.recv(100))
+        self.send("GET", HOME, expected=200)
+
+    def test_confusing_requests_are_refused(self):
+        """Two servers must never disagree about where a request ends."""
+        self.start()
+        for wrong in (b"Content-Length: 5\r\nTransfer-Encoding: chunked\r\n", b"Content-Length: +5\r\n",
+                      b"Transfer-Encoding: chunked, identity\r\n", b"Transfer-Encoding : chunked\r\n",
+                      b"Content-Length: 5\r\nContent-Length: 6\r\n", b"Bad\nHeader: x\r\n"):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=20) as s:
+                s.sendall(b"POST / HTTP/1.1\r\nHost: x\r\n" + wrong + b"\r\n0\r\n\r\nGET /anna/ HTTP/1.1\r\nHost: x\r\n\r\n")
+                answer = s.makefile("rb").readline()
+            self.assertRegex(answer, rb"^HTTP/1.[01] (400|401|405|411|501) ", wrong)
+
+    def test_answers_name_no_software_and_show_no_errors(self):
+        self.start()
+        self.send("GET", "/", expected=302)
+        self.send("GET", "/anna/%ff", expected=403)
+        for path in ("/", HOME, "/anna/../../etc/passwd", "/.web/", "/.goreecloud/devices"):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+            connection.request("GET", path)
+            answer = connection.getresponse()
+            text = answer.read().decode()
+            self.assertIsNone(answer.headers.get("Server"))
+            self.assertNotIn("Traceback", text)
+            self.assertNotIn("root:", text)
+
+    def test_only_one_server_for_a_data_folder(self):
+        self.start()
+        self.write(listen=f"127.0.0.1:{free_port()}")
+        self.start(code=1)
+        self.assertIn("another DAV server", self.said)
+
+    def test_socket_file(self):
+        path = self.root / "dav.sock"
+        self.write(listen=f"unix:{path}")
+        server = self.start()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o660)
+        server.kill()
+        server.wait()
+        self.start()
+
+        class Local(http.client.HTTPConnection):
+            def connect(self):
+                self.sock = socket.socket(socket.AF_UNIX)
+                self.sock.connect(str(path))
+        self.send("GET", HOME, expected=200, connection=Local("localhost"))
+
+    def test_needs_the_right_key_and_private_files(self):
+        key = self.root / "journal.key"
+        right = key.read_bytes()
+        for raw, mode in ((right, 0o640), (right[:-1], 0o600), (right + b"x", 0o600), (bytes(32), 0o600)):
+            key.chmod(0o600)
+            key.write_bytes(raw)
+            key.chmod(mode)
+            self.start(code=1)
+            self.assertIn("cannot start", self.said)
+            self.assertNotIn("Traceback", self.said)
+
+    def test_settings(self):
+        for listen in ("0.0.0.0:80", "[::]:80", "192.168.1.5:80", "localhost:80", ":80", "127.0.0.1", "127.0.0.1:x",
+                       "127.0.0.1:70000", "unix:dav.sock"):
+            with self.assertRaises(BadSettings, msg=listen):
+                address(listen)
+        self.assertEqual(address("[::1]:80"), {"listen": "[::1]:80"})
+        for more in ("debug = true\n", "[identity]\nissuer = 'x'\n",
+                     "[identity]\nissuer = 'x'\nclient_key_file = '/x'\napps = []\n", "identity = 5\n", "x"):
+            self.write(more)
+            with self.assertRaises(BadSettings, msg=more):
+                read_settings(self.settings)
+        self.write(data="relative")
+        with self.assertRaises(BadSettings):
+            read_settings(self.settings)
+
+    def test_prepare_never_replaces(self):
+        key = (self.root / "journal.key").read_bytes()
+        self.admin("prepare", code=1)
+        self.write(data=str(self.root / "second"))
+        self.admin("prepare", code=1)
+        self.assertEqual((self.root / "journal.key").read_bytes(), key)
+        self.write(data=str(self.root / "third"), key_file=str(self.root / "third/journal.key"))
+        self.admin("prepare", code=1)
+        self.assertIn("outside the data folder", self.said)
+        for path in (self.root / "data", self.root / "data/history", self.root / "data/store", self.root / "journal.key"):
+            self.assertEqual(path.stat().st_mode & 0o077, 0, path)
+
+    def test_wrong_orders_to_the_admin_tool(self):
+        for order in (("add", "calendar", "anna/home", "x"), ("add", "calendar", "anna/../x", "x"), ("allow", "ben", "ben/none", "read"),
+                      ("withdraw", "ben", "anna/home"), ("withdraw-device", "0" * 16), ("add-device", "anna", "phone", "read")):
+            code = 2 if "anna/../x" in order else 1
+            self.admin(*order, code=code)
+            self.assertNotIn("Traceback", self.said)
+        self.admin("link", "anna", "https://id.example/realms/family", "person-1")
+        self.admin("link", "ben", "https://id.example/realms/family", "person-1", code=1)
+        self.admin("unlink", "https://id.example/realms/family", "person-1")
+
+
+if __name__ == "__main__":
+    unittest.main()

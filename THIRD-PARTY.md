@@ -14,11 +14,13 @@ No third-party source code is stored here, except for the few lines of Radicale 
 | [tzdata](https://pypi.org/project/tzdata/) | 2026.6 | Apache-2.0 | Engine: time zone data |
 | [cryptography](https://github.com/pyca/cryptography) | 51.0.1 | Apache-2.0 or BSD-3-Clause | Encrypted history |
 | [PyJWT](https://github.com/jpadilla/pyjwt) | 2.15.1 | MIT | Reads and signs tokens for the sign-in |
+| [Waitress](https://github.com/Pylons/waitress) | 3.0.2 | ZPL-2.1 | Web server |
 | [cffi](https://pypi.org/project/cffi/) | 2.1.1 | MIT-0 | Needed by cryptography |
 | [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | Needed by cffi |
 
 The licenses come from each package's own metadata and license files, read on December 23 and 24, 2026. All of them allow use together with GPL-3.0-or-later.
 
+- **[vdirsyncer](https://github.com/pimutils/vdirsyncer)** 0.21.0 (BSD-3-Clause) and what it needs are used only by one test and are not part of DAV.
 - **Radicale** was made by Guillaume Ayoub, Unrud, Peter Bieringer and others. Its files say "version 3 of the License, or (at your option) any later version". The wheel that we build keeps its license file, `COPYING.md`.
 - **Our changes to Radicale** leave out its web pages and make "none" the default. They are under the same license.
 - **A container** also includes Alpine Linux and Python. No container is published. Before one is, its license texts and the matching source code must be offered with it.
@@ -26,4 +28,4 @@ The licenses come from each package's own metadata and license files, read on De
 This is a careful reading, not legal advice.
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-24T19:12:49Z.
+Internal document revision: rev.3. Last edited: 2026-12-24T19:23:43Z.

@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run DAV as one program: python -m services.dav_policy.server SETTINGS
+
+Waitress speaks HTTP. It collects a whole request before a worker gets it, so
+a slow phone or a slow attacker does not hold one up. DAV listens only on this
+computer. A web server in front of it, such as Caddy, brings HTTPS and the
+network; without HTTPS a device password would be readable on the way.
+
+SETTINGS is a TOML file:
+
+    data = "/var/lib/goreecloud-dav"        # made by the admin tool, private
+    key_file = "/etc/goreecloud-dav/journal.key"
+    listen = "127.0.0.1:8790"               # or "unix:/run/goreecloud-dav/dav.sock"
+
+    [identity]                              # leave out to have no device page
+    issuer = "https://id.example.org/realms/family"
+    client_key_file = "/etc/goreecloud-dav/dav-api.key"
+    apps = ["dav-admin"]
+
+Development only. Do not use it for real data yet.
+"""
+import fcntl
+import ipaddress
+import logging
+import os
+from pathlib import Path
+import signal
+import stat
+import sys
+import tomllib
+
+import waitress
+
+from .access import configuration
+from .device_api import DeviceApi, People
+from .device_keys import DeviceKeys
+from .encrypted_recovery import FixturePayloadCodec
+from .engine import DavEngine
+from .family_spaces import FamilyPolicyStore
+from .identity_tokens import ClientKey, IdentityVerifier
+from .policy_gate import FixturePolicyGate
+from .recovery import MAX_PAYLOAD, RecoveryJournal
+from .write_fence import WriteFence
+
+LIMITS = dict(
+    threads=8, connection_limit=200, channel_timeout=60, cleanup_interval=10,
+    max_request_header_size=32 * 1024, max_request_body_size=4 * 1024 * 1024,
+    # Spill to a file early, so that many large requests do not fill the memory.
+    inbuf_overflow=512 * 1024, outbuf_overflow=1024 * 1024)
+
+
+class BadSettings(Exception):
+    pass
+
+
+class PrivateLog(logging.Handler):
+    """Our own messages as they are, and from everyone else only the place.
+
+    The engine writes names of people, calendars and items into its messages,
+    and an error can quote what is in them.
+    """
+
+    def emit(self, record):
+        ours = record.name.startswith("goreecloud.")
+        text = record.getMessage() if ours else f"{record.module}, line {record.lineno}"
+        print(f"{record.levelname} {record.name}: {text}", file=sys.stderr, flush=True)
+
+
+def read_settings(path):
+    """Read and check the file. Anything unknown is refused, not ignored."""
+    try:
+        with open(path, "rb") as file:
+            given = tomllib.load(file)
+    except (OSError, tomllib.TOMLDecodeError) as problem:
+        raise BadSettings(f"cannot read the settings: {problem}") from None
+
+    def take(table, where, **kinds):
+        for name in table.keys() - kinds.keys():
+            raise BadSettings(f"unknown setting: {where}{name}")
+        for name, kind in kinds.items():
+            if type(table.get(name)) is not kind or not table[name]:
+                raise BadSettings(f"missing or wrong setting: {where}{name}")
+    identity = given.pop("identity", None)
+    take(given, "", data=str, key_file=str, listen=str)
+    if identity is not None:
+        if type(identity) is not dict:
+            raise BadSettings("missing or wrong setting: identity")
+        take(identity, "identity.", issuer=str, client_key_file=str, apps=list)
+    for name in ("data", "key_file"):
+        if not Path(given[name]).is_absolute():
+            raise BadSettings(f"needs a full path: {name}")
+    return given | {"identity": identity}
+
+
+def address(listen):
+    """Only this computer: a socket file, or a loopback address with a port."""
+    if listen.startswith("unix:/"):
+        # The web server in front needs the same group to reach it.
+        return {"unix_socket": listen[5:], "unix_socket_perms": "660"}
+    host, _, port = listen.rpartition(":")
+    try:
+        if not ipaddress.ip_address(host.strip("[]")).is_loopback or not 0 <= int(port) < 65536:
+            raise ValueError
+    except ValueError:
+        raise BadSettings("listen must be a loopback address with a port, or unix:/path") from None
+    return {"listen": listen}
+
+
+def read_key(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(fd, "rb") as file:
+            info = os.fstat(fd)
+            raw = file.read(33)
+    except OSError:
+        raise BadSettings("cannot read the key file") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid() or len(raw) != 32:
+        raise BadSettings("the key file must hold 32 bytes that only this user can read")
+    return raw
+
+
+class Site:
+    """Everything that works on one data folder."""
+
+    def __init__(self, settings):
+        data = Path(settings["data"])
+        if not (data / "history").is_dir():
+            raise BadSettings("the data folder is not prepared; use the admin tool first")
+        self.data = data
+        self.journal = RecoveryJournal(data / "history" / "journal.sqlite",
+                                       codec=FixturePayloadCodec(read_key(settings["key_file"])))
+        self.policies = FamilyPolicyStore(self.journal)
+        self.keys, self.people = DeviceKeys(self.journal), People(self.journal)
+        engine_settings = configuration(data / "store", self.keys, FixturePolicyGate(self.policies))
+        # The history could not keep a larger item.
+        engine_settings.update({"server": {"max_resource_size": str(MAX_PAYLOAD)}}, "GoreeCloud DAV")
+        self.engine = DavEngine(engine_settings)
+
+
+def serve(settings, *, ready=lambda server: None):
+    where, site = address(settings["listen"]), Site(settings)
+    log = logging.getLogger("goreecloud.dav")
+    lock = os.open(site.data / "server.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock)
+        raise BadSettings("another DAV server already uses this data folder") from None
+    app = fence = WriteFence(site.engine, site.journal)
+    try:
+        if settings["identity"]:
+            identity = settings["identity"]
+            verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],
+                                        key=ClientKey.load(identity["client_key_file"]))
+            app = DeviceApi(fence, site.keys, site.people, verifier, log=lambda word: log.warning("device page: %s", word))
+        server = waitress.create_server(app, **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
+                                        clear_untrusted_proxy_headers=True)
+        ready(server)
+        # Waitress finishes the requests that workers already have.
+        server.run()
+    finally:
+        fence.close()
+        os.close(lock)
+
+
+def main(arguments):
+    if len(arguments) != 1:
+        print("usage: python -m services.dav_policy.server SETTINGS", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=logging.WARNING, handlers=[PrivateLog()])
+    # Radicale brings a handler of its own.
+    logging.getLogger("radicale").handlers.clear()
+    logging.getLogger("radicale").propagate = True
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        serve(read_settings(arguments[0]), ready=lambda _: print("ready", flush=True))
+    except (BadSettings, ValueError) as problem:
+        print(f"DAV cannot start: {problem}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

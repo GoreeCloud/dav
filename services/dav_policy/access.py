@@ -12,6 +12,7 @@ engine knows no separate right to delete an item, so DavEngine checks
 app; that is work for an administrator.
 """
 from contextvars import ContextVar
+import logging
 import time
 
 from radicale import config
@@ -39,6 +40,8 @@ class KeyAuth(BaseAuth):
         _CALLER.set(None)
         key = self._keys.verify(login, password, now=self._clock())
         if key is None:
+            # Without the name: people type passwords into the wrong field.
+            logging.getLogger("goreecloud.dav").warning("a sign-in was refused")
             return ""
         _CALLER.set((key.actor, key.device, key.actions))
         return key.actor
