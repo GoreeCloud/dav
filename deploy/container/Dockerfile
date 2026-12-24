@@ -19,8 +19,12 @@ RUN apk upgrade --no-cache \
  && rm -rf /usr/local/lib/python3.12/ensurepip /root/.cache \
  && apk del --no-cache apk-tools
 COPY --from=dependencies /opt/dav /opt/dav
-COPY --chmod=0444 radicale.conf /etc/goreecloud-dav/radicale.conf
-RUN chmod 0755 /etc/goreecloud-dav && mkdir -p /var/lib/goreecloud-dav && chown 10001:10001 /var/lib/goreecloud-dav
+COPY --chmod=a+rX,go-w services/ /opt/dav/app/services/
+# Settings, data and the socket file come from outside.
+RUN mkdir -p /etc/goreecloud-dav /var/lib/goreecloud-dav /run/goreecloud-dav \
+ && chown 10001:10001 /etc/goreecloud-dav /var/lib/goreecloud-dav /run/goreecloud-dav
 USER 10001:10001
-WORKDIR /var/lib/goreecloud-dav
-ENTRYPOINT ["/opt/dav/bin/python", "-m", "radicale", "--config", "/etc/goreecloud-dav/radicale.conf"]
+WORKDIR /opt/dav/app
+# Without settings it does not start. There are none in the image.
+ENTRYPOINT ["/opt/dav/bin/python", "-m", "services.dav_policy.server"]
+CMD ["/etc/goreecloud-dav/dav.toml"]

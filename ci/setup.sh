@@ -20,14 +20,19 @@ git init --quiet "$work/radicale"
 git -C "$work/radicale" fetch --quiet --depth 1 "$(field repository)" "$(field revision)"
 "$root/imports/radicale/prepare.sh" "$work/radicale" "$work/engine" "$work/build/bin/python"
 cp "$work"/engine/dist/*.whl "$work/wheels/"
-python3 - "$root/deploy/container/runtime-wheel-manifest.json" "$work/wheels" <<'PY'
-import hashlib, json, pathlib, sys
-for row in json.load(open(sys.argv[1])):
-    found = hashlib.sha256((pathlib.Path(sys.argv[2]) / row["wheel"]).read_bytes()).hexdigest()
-    if found != row["sha256"]:
-        sys.exit(f"{row['wheel']}: expected {row['sha256']}, got {found}")
-print("the engine and its libraries match their recorded checksums")
-PY
+# The container needs other builds of some libraries. The engine is our own wheel:
+# the package index has one with the same name and version, but with web pages.
+runtime="$root/deploy/container/requirements-runtime.txt"
+mkdir "$work/container-wheels"
+cp "$work/wheels/radicale-3.9.4-py3-none-any.whl" "$work/container-wheels/"
+sed -n 's/^Radicale==3\.9\.4 --hash=sha256:\([0-9a-f]\{64\}\)$/\1  radicale-3.9.4-py3-none-any.whl/p' "$runtime" > "$work/engine.sha256"
+(cd "$work/container-wheels" && sha256sum --check --strict "$work/engine.sha256")
+grep -v '^Radicale==' "$runtime" > "$work/libraries.txt"
+"$work/build/bin/pip" download --quiet --require-hashes --only-binary :all: --no-deps \
+  --python-version 3.12 --implementation cp --abi cp312 --abi abi3 --abi none \
+  --platform musllinux_1_2_x86_64 --platform any \
+  -d "$work/container-wheels" -r "$work/libraries.txt"
+echo "the engine and its libraries match their recorded checksums"
 python3 -m venv "$work/test"
 "$work/test/bin/pip" install --quiet --no-index --no-deps "$work"/wheels/*.whl
 "$work/test/bin/pip" check

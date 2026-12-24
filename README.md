@@ -16,7 +16,7 @@ DAV will keep a family's calendars, contacts and tasks on its own server, and in
 - **A server for calendar apps.** An independent app, vdirsyncer, syncs two devices with it in every test run.
 - **Protection against mass deletion,** conflict records, and a portable export.
 - **Family permissions per device:** every request is checked, and each device has a password of its own. A person creates and withdraws it after signing in with GoreeCloud Identity.
-- **A development container** that lets nobody in by default. See [deploy/container](deploy/container/README.md).
+- **A development container** with the whole server. Without settings it does not start. See [deploy/container](deploy/container/README.md).
 
 These are building blocks. They are not connected into a running service. The exact state and limits are in [IMPLEMENTED FEATURES](docs/IMPLEMENTED%20FEATURES.md).
 

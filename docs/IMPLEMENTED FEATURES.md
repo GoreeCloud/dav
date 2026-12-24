@@ -21,7 +21,7 @@ Everything below is tested on made-up data only. DAV can run as a server, but it
 | Managing one's devices | Over HTTP and JSON, after a sign-in with GoreeCloud Identity that Identity confirms each time. Creating one needs a sign-in within five minutes, withdrawing does not. A person must first be linked to an account by an administrator. Calendars keep working while Identity is down | No page or app uses it yet. A device password still works after the person's account at Identity was disabled, until an administrator removes the person in DAV |
 | Export | Writes a collection to a checkable ZIP file | Not encrypted. No import |
 | Diagnostics | Counts and states without names or contents | Reads test files only |
-| Development container | Runs the engine without root and lets nobody in by default | Holds the engine only. Not published |
+| Development container | Runs the whole server without root, with a read-only system and no network. Without settings it does not start. It is checked from the inside and scanned | Not published. No web server in front was tested |
 
 **How it is tested.** 237 tests cover our own rules, and 189 use the real engine. A separate check removes 93 safeguards of restore, access, sign-in, server and copy one at a time and makes sure that a test notices each one. It all runs on every change.
 
@@ -36,4 +36,4 @@ The reviews are by the author, not independent.
 **Known gaps in restore.** The one-step restore uses internals of Radicale 3.9.4, so every engine update needs its tests again. It needs Linux and a file system that can exchange folders; elsewhere it refuses and changes nothing. A permission withdrawn in the instant between the last check and the write does not stop that one write. Late writes were tested with a paused, a repeated and a killed request inside the test setup, not yet over a real network.
 
 ---
-Internal document revision: rev.10. Last edited: 2026-12-24T20:01:16Z.
+Internal document revision: rev.11. Last edited: 2026-12-24T20:04:39Z.

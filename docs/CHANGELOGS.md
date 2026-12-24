@@ -5,6 +5,7 @@ There is no release yet.
 ## December 24, 2026
 
 - A whole calendar or address book can go back to an earlier state. A preview lists every change first, and the whole restore can be undone.
+- The development container now holds the whole DAV server instead of only the engine. Without settings it does not start.
 - **A complete copy of the server** can be made while it runs, checked, and restored to an empty computer. Calendars, permissions, device passwords and earlier versions come back, and phones go on from where they were.
 - Removing a person withdraws all their devices and the link to GoreeCloud Identity in one step.
 - **DAV runs as a server.** It listens only on its own computer, for a web server with HTTPS in front of it. Slow, large and confusing requests are bounded or refused, and its log names nobody.
@@ -35,4 +36,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.10. Last edited: 2026-12-24T20:01:16Z.
+Internal document revision: rev.11. Last edited: 2026-12-24T20:04:39Z.
