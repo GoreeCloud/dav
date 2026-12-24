@@ -140,9 +140,12 @@ def use(admin, vdirsyncer, root, url):
     (phone.home / "a.ics").write_text(EVENT.format("a", "Dentist", ""), newline="")
     (phone.home / "b.ics").write_text(EVENT.format("b", "Football", REPEAT), newline="")
     (phone.people / "c.vcf").write_text(CARD.format("c", "Grandma Émilie"), newline="")
+    # vdirsyncer refuses to pass on that a whole address book became empty.
+    (phone.people / "u.vcf").write_text(CARD.format("u", "Uncle"), newline="")
     phone.sync()
     tablet.sync()
-    expect("new items reach the other device", tablet.items(), {"a": "Dentist", "b": "Football", "c": "Grandma Émilie"})
+    expect("new items reach the other device", tablet.items(),
+           {"a": "Dentist", "b": "Football", "c": "Grandma Émilie", "u": "Uncle"})
     kept = tablet.file("b").read_text().splitlines()
     expect("repetition and reminder are kept", [line for line in REPEAT.splitlines() if line not in kept], [])
 
@@ -151,7 +154,7 @@ def use(admin, vdirsyncer, root, url):
     tablet.sync()
     phone.sync()
     tablet.sync()
-    now = {"a": "Dentist moved", "b": "Football"}
+    now = {"a": "Dentist moved", "b": "Football", "u": "Uncle"}
     expect("a change and a deletion reach the other device", (phone.items(), tablet.items()), (now, now))
 
     phone.file("b").write_text(EVENT.format("b", "Phone", ""), newline="")
@@ -164,7 +167,7 @@ def use(admin, vdirsyncer, root, url):
     watch = Device(root / "watch", vdirsyncer, url, admin("add-device", "anna", "watch", "read"))
     watch.run("discover", answer="y\n" * 10)
     watch.sync()
-    now = {"a": "Dentist moved", "b": "Phone"}
+    now = {"a": "Dentist moved", "b": "Phone", "u": "Uncle"}
     expect("a reading device gets everything", watch.items(), now)
     (watch.home / "w.ics").write_text(EVENT.format("w", "From the watch", ""), newline="")
     watch.sync(fails=True)
