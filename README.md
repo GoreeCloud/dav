@@ -1,0 +1,49 @@
+# GoreeCloud DAV
+
+**Your information. Everywhere. Under your control.**
+
+<img src="https://raw.githubusercontent.com/GoreeCloud/brand-assets/main/products/dav/app-icon.svg" width="96" alt="GoreeCloud DAV icon: a calendar page and a contact card on one ring">
+
+DAV will keep a family's calendars, contacts and tasks on its own server, and in step on every device. It uses the open CalDAV and CardDAV standards, so other calendar and contact apps can work with it too.
+
+**Do not use it for real data yet.** This is an early development source. There is no release, no app and no way to sign in for real. Everything here runs on made-up data inside tests.
+
+## What works today
+
+- **Storage engine:** [Radicale](https://github.com/Kozea/Radicale) 3.9.4 without its web pages, built from source and checked against a recorded checksum. See [imports/radicale](imports/radicale/README.md).
+- **Encrypted history:** earlier versions of an item are kept, encrypted.
+- **Careful restore:** one item can go back to an earlier version, or come back after it was deleted. An edit from another device is never overwritten.
+- **Protection against mass deletion,** conflict records, family permissions that end when they are withdrawn, and a portable export.
+- **A development container** that lets nobody in by default. See [deploy/container](deploy/container/README.md).
+
+These are building blocks. They are not connected into a running service. The exact state and limits are in [IMPLEMENTED FEATURES](docs/IMPLEMENTED%20FEATURES.md).
+
+## Try the tests
+
+You need 64-bit Linux, Python 3.12 and git. The setup downloads the libraries and builds the engine in one folder.
+
+```bash
+ci/setup.sh .work
+.work/test/bin/python -B -m unittest discover -s tests
+.work/test/bin/python -B -m unittest discover -s tests/backend
+```
+
+## Folders
+
+| Folder | Contents |
+| --- | --- |
+| `services/dav_policy` | Our own code: history, restore, permissions, export |
+| `apps/cli` | Two small commands that read test files |
+| `imports/radicale` | How the engine is built from upstream |
+| `deploy/container` | The development container |
+| `tests` | Tests. Those in `tests/backend` use the real engine |
+| `docs` | Changes, features, plans and integrations |
+
+## License
+
+[GPL-3.0-or-later](LICENSE). It fits the engine, which has the same license. Other parts keep their own licenses, listed in [THIRD-PARTY.md](THIRD-PARTY.md). The icon is GoreeCloud artwork and is not covered by this license.
+
+Found a security problem? See [SECURITY.md](SECURITY.md).
+
+---
+Internal document revision: rev.1. Last edited: 2026-12-23T22:07:25Z.

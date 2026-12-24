@@ -1,0 +1,16 @@
+# Roadmap
+
+| Step | State |
+| --- | --- |
+| 1. Safe building blocks: history, restore, permissions, export | In progress. Recording attempts and restoring a whole collection are next |
+| 2. Server: real sign-in, management API, production web server, backup | Not started |
+| 3. DAV Admin and command line | Not started |
+| 4. DAV Connect for Android | Source review in progress, not in this repository |
+| 5. Tests with real calendar apps, phones, crashes and restores from backup | Not started |
+| 6. First release | Not started |
+| 7. Moving real calendars and contacts | Needs separate approval |
+
+A release needs a vulnerability check of the exact version, a tested restore from backup, accessibility checks, and working connections to the [platform systems](INTEGRATIONS.md) that apply.
+
+---
+Internal document revision: rev.1. Last edited: 2026-12-23T22:07:25Z.

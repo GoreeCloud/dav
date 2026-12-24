@@ -1,0 +1,5 @@
+name=Radicale
+repository=https://github.com/Kozea/Radicale
+tag=v3.9.4
+revision=d0cb69e62e973565aab2c47bcf3f18edf03f69d6
+license=GPL-3.0-or-later (see COPYING.md in the source)

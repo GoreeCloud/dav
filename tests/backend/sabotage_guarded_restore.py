@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Break one safeguard at a time in a copy and check that a test notices.
+
+Run with the Python environment of the backend tests. Not a unit test itself.
+"""
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+product = pathlib.Path(__file__).resolve().parents[2]
+MODULE = "services/dav_policy/guarded_restore.py"
+CHECK = '''    decision = gate.authorize(revision=policy_revision, action="write", **who)
+    if not decision.allowed:
+        return '''
+CASES = {
+    "no If-Match": ('condition={"HTTP_IF_MATCH": preview.expected_current}', "condition={}"),
+    "no If-None-Match": ('condition={"HTTP_IF_NONE_MATCH": "*"}', "condition={}"),
+    "first permission check skipped": (CHECK + "_refused(decision.reason)\n", ""),
+    "second permission check skipped": (CHECK + 'RestoreResult("refused", decision.reason, False, safety)\n', ""),
+    "preview not rechecked": ("already_current = recheck(journal, current)", "already_current = False"),
+    "failure to keep the current version ignored": (
+        '        return _refused("current_version_not_preserved")', "        safety = None"),
+    "answer trusted instead of a read": (
+        "    found = _state(request, path)\n", "    found = preview.target_revision\n"),
+    "already current is written anyway": ("    if already_current:", "    if False:"),
+    "other file types allowed": (
+        '    if mime is None:\n        return _refused("unsupported_resource_type")\n', ""),
+    "a gap in the list counts as deleted": (
+        "\n            or _state(request, _scope(account, collection) + resource) != _ABSENT):", "):"),
+    "no answer counts as deleted": (
+        "        except Exception:\n            return None\n        return _ABSENT", "        except Exception:\n            pass\n        return _ABSENT"),
+}
+
+
+def main():
+    source = (product / MODULE).read_text()
+    missed = 0
+    for name, (old, new) in CASES.items():
+        if source.count(old) != 1:
+            raise SystemExit(f"cannot place: {name}")
+        with tempfile.TemporaryDirectory() as folder:
+            copy = pathlib.Path(folder) / "product"
+            shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
+            (copy / MODULE).write_text(source.replace(old, new))
+            run = subprocess.run(
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests/backend",
+                 "-p", "test_*ed_restore.py"], cwd=copy, capture_output=True, text=True)
+        noticed = [line.split()[1] for line in run.stderr.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
+        missed += not noticed
+        print("noticed" if noticed else "MISSED", "-", name, noticed, flush=True)
+    print("missed:", missed)
+    return bool(missed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

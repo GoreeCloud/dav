@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!radicale.conf
+!requirements-runtime.txt
+!wheelhouse/
+!wheelhouse/*.whl

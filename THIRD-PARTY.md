@@ -1,0 +1,28 @@
+# Third-party software
+
+No third-party source code is stored here, except for the few lines of Radicale that surround our changes in [backend-only.patch](imports/radicale/backend-only.patch). The setup downloads everything else.
+
+| Software | Version | License | Used for |
+| --- | --- | --- | --- |
+| [Radicale](https://github.com/Kozea/Radicale) | 3.9.4 | GPL-3.0-or-later | Storage engine |
+| [vobject](https://github.com/py-vobject/vobject) | 0.9.12 | Apache-2.0 | Engine: reads calendar and contact files |
+| [python-dateutil](https://github.com/dateutil/dateutil) | 4.0.0 | BSD-3-Clause | Engine: repeating events |
+| [defusedxml](https://github.com/tiran/defusedxml) | 0.7.1 | PSF-2.0 | Engine and DAV: safe XML |
+| [passlib](https://pypi.org/project/passlib/) | 1.9.6 | BSD-3-Clause | Engine: password hashes |
+| [pytz](https://pypi.org/project/pytz/) | 2026.6 | MIT | Engine: time zones |
+| [six](https://github.com/benjaminp/six) | 1.17.0 | MIT | Engine |
+| [tzdata](https://pypi.org/project/tzdata/) | 2026.6 | Apache-2.0 | Engine: time zone data |
+| [cryptography](https://github.com/pyca/cryptography) | 51.0.1 | Apache-2.0 or BSD-3-Clause | Encrypted history |
+| [cffi](https://pypi.org/project/cffi/) | 2.1.1 | MIT-0 | Needed by cryptography |
+| [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | Needed by cffi |
+
+The licenses come from each package's own metadata and license files, read on December 23, 2026. All of them allow use together with GPL-3.0-or-later.
+
+- **Radicale** was made by Guillaume Ayoub, Unrud, Peter Bieringer and others. Its files say "version 3 of the License, or (at your option) any later version". The wheel that we build keeps its license file, `COPYING.md`.
+- **Our changes to Radicale** leave out its web pages and make "none" the default. They are under the same license.
+- **A container** also includes Alpine Linux and Python. No container is published. Before one is, its license texts and the matching source code must be offered with it.
+
+This is a careful reading, not legal advice.
+
+---
+Internal document revision: rev.1. Last edited: 2026-12-23T22:07:25Z.

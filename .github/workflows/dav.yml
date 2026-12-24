@@ -1,0 +1,59 @@
+name: DAV
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dav-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the engine and check every library
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Policy tests
+        run: '"$RUNNER_TEMP/dav/test/bin/python" -B -m unittest discover -s tests'
+      - name: Tests against the installed engine
+        run: '"$RUNNER_TEMP/dav/test/bin/python" -B -m unittest discover -s tests/backend'
+      - name: Remove one safeguard at a time
+        run: '"$RUNNER_TEMP/dav/test/bin/python" -B tests/backend/sabotage_guarded_restore.py'
+
+  # New findings appear without any change here, so this job informs and does
+  # not block a pull request. It must pass before an image is used.
+  container:
+    name: Container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Trivy
+        env:
+          VERSION: 0.77.0
+          SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          cd "$RUNNER_TEMP"
+          file="trivy_${VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/$file"
+          echo "$SHA256  $file" | sha256sum -c -
+          tar xzf "$file" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+      - run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Build, check and scan
+        run: |
+          deploy/container/check-image.sh "$RUNNER_TEMP/dav/wheels" \
+            docker.io/library/python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc \
+            goreecloud-dav-development:ci "$RUNNER_TEMP/image"

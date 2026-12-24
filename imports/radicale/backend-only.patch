@@ -1,0 +1,46 @@
+diff -ru a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -342,18 +342,6 @@
+ 
+ [tool.setuptools.package-data]
+ radicale = [
+-    "web/internal_data/css/icon.png",
+-    "web/internal_data/css/loading.svg",
+-    "web/internal_data/css/logo.svg",
+-    "web/internal_data/css/main.css",
+-    "web/internal_data/css/icons/*.svg",
+-    "web/internal_data/*.js",
+-    "web/internal_data/js/*.js",
+-    "web/internal_data/js/api/*.js",
+-    "web/internal_data/js/models/*.js",
+-    "web/internal_data/js/scenes/*.js",
+-    "web/internal_data/js/utils/*.js",
+-    "web/internal_data/index.html",
+     "py.typed",
+ ]
+ 
+diff -ru a/radicale/config.py b/radicale/config.py
+--- a/radicale/config.py
++++ b/radicale/config.py
+@@ -883,7 +883,7 @@
+     ])),
+     ("web", OrderedDict([
+         ("type", {
+-            "value": "internal",
++            "value": "none",
+             "help": "web interface backend",
+             "type": str_or_callable,
+             "internal": web.INTERNAL_TYPES}),
+diff -ru a/radicale/web/__init__.py b/radicale/web/__init__.py
+--- a/radicale/web/__init__.py
++++ b/radicale/web/__init__.py
+@@ -26,7 +26,7 @@
+ 
+ from radicale import config, httputils, types, utils
+ 
+-INTERNAL_TYPES: Sequence[str] = ("none", "internal")
++INTERNAL_TYPES: Sequence[str] = ("none",)
+ 
+ 
+ def load(configuration: "config.Configuration") -> "BaseWeb":
