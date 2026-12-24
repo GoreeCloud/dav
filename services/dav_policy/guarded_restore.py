@@ -6,22 +6,22 @@ only the trusted in-process fixture transport and one item at a time.
 collection_restore uses it for whole collections. The only thing it can
 remove is an item that DAV itself brought back, to undo that.
 
-Two cases, with one order of work:
- - an item that exists now returns to an earlier version;
- - an item that the server says is gone is created again.
+Every write goes through write_item, in this order:
 
- 1. the policy allows this actor and device to both recover and write;
- 2. a fresh look at the collection still matches the reviewed preview;
- 3. the collection as it is now is stored in the encrypted journal;
+ 1. the policy allows this actor and device to do it;
+ 2. the answer comes through a write fence, and the item is still as the
+    person saw it in the preview;
+ 3. the version that will be replaced is in the encrypted journal;
  4. a lasting note says which item is about to be written;
  5. the policy still allows the write;
- 6. a PUT that the server refuses if the item changed (If-Match) or exists
-    again (If-None-Match);
- 7. a new read decides the outcome, which closes the note. The PUT response
-    alone never does.
+ 6. the write, which the server refuses if the item changed (If-Match) or
+    exists again (If-None-Match), and which the fence lets through once;
+ 7. a new read decides the outcome, which closes the note. The answer to the
+    write alone never does.
 
 If the program stops after step 4, or the item cannot be read in step 7, the
-note stays open. settle_attempt reads the item again and closes it.
+note stays open. settle_attempt reads the item again and closes it. A closed
+note is final: the fence refuses a write that arrives later.
 
 Limits: actor, device and time come from the trusted caller. A revocation
 that lands between steps 5 and 6 does not stop that one write.
@@ -29,15 +29,15 @@ that lands between steps 5 and 6 does not stop that one write.
 from dataclasses import dataclass
 from hashlib import sha256
 
-from . import restore_attempts
+from . import restore_attempts, write_fence
 from .dav_observation import Observation, _ETAG, _NAME, _scope, capture_observed
 from .observation_history import _validate, record_observation, verify_observation_receipt
 from .observed_restore import ObservedRestorePreview, revalidate_observed_restore
 from .policy_gate import FixturePolicyGate
 from .recovery import MAX_PAYLOAD
+from .restore_attempts import ABSENT
 
 _TYPES = {".ics": "text/calendar", ".vcf": "text/vcard"}
-_ABSENT = "absent"
 
 
 @dataclass(frozen=True)
@@ -68,24 +68,27 @@ def _refused(reason):
     return RestoreResult("refused", reason)
 
 
-def _state(request, path):
-    """Return the verified ETag, _ABSENT, or None when neither is certain."""
+def _etag(raw):
+    return '"' + sha256(raw).hexdigest() + '"'
+
+
+def _read(request, path, **sent):
+    """Return the verified ETag, ABSENT, or None when neither is certain, and the headers."""
     try:
-        headers, body = request("GET", path, expected=200)
+        headers, body = request("GET", path, expected=200, **sent)
     except Exception:
         try:
-            request("GET", path, expected=404)
+            headers, _ = request("GET", path, expected=404, **sent)
         except Exception:
-            return None
-        return _ABSENT
+            return None, None
+        return ABSENT, headers
     try:
         etag, raw = headers.get("ETag"), body.encode("utf-8")
     except Exception:
-        return None
-    if (type(etag) is not str or not _ETAG.fullmatch(etag) or len(raw) > MAX_PAYLOAD
-            or '"' + sha256(raw).hexdigest() + '"' != etag):
-        return None
-    return etag
+        return None, None
+    if type(etag) is not str or not _ETAG.fullmatch(etag) or len(raw) > MAX_PAYLOAD or _etag(raw) != etag:
+        return None, None
+    return etag, headers
 
 
 def preview_deleted_restore(journal, request, current: Observation, *, account,
@@ -104,26 +107,25 @@ def preview_deleted_restore(journal, request, current: Observation, *, account,
     if target is None:
         raise ValueError("resource not in historical receipt")
     if (any(r.resource == resource for r in current.revisions)
-            or _state(request, _scope(account, collection) + resource) != _ABSENT):
+            or _read(request, _scope(account, collection) + resource)[0] != ABSENT):
         raise ValueError("resource not confirmed as deleted")
     return DeletedRestorePreview(account, collection, resource, receipt_id,
                                  current.generation, target["revision"], target["size"])
 
 
-def apply_observed_restore(gate, request, preview, *, policy_revision, actor, device, now, run_id=None):
-    """Return an existing item to the previewed version. See _apply."""
+def apply_observed_restore(gate, request, preview, *, policy_revision, actor, device, now):
+    """Return an existing item to the previewed version. See write_item."""
     if type(preview) is not ObservedRestorePreview:
         raise ValueError("invalid fixture restore request")
 
     def recheck(journal, current):
         return revalidate_observed_restore(journal, preview, current).status == "already_current"
-    return _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
-                  before=preview.expected_current, expected=204, run_id=run_id,
-                  condition={"HTTP_IF_MATCH": preview.expected_current})
+    return _apply(gate, request, preview, preview.expected_current, recheck,
+                  policy_revision=policy_revision, actor=actor, device=device, now=now)
 
 
-def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, device, now, run_id=None):
-    """Create a deleted item again in the previewed version. See _apply."""
+def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, device, now):
+    """Create a deleted item again in the previewed version. See write_item."""
     if type(preview) is not DeletedRestorePreview:
         raise ValueError("invalid fixture restore request")
 
@@ -134,133 +136,125 @@ def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, dev
                 receipt_id=preview.receipt_id) != preview:
             raise ValueError("stale or invalid fixture preview")
         return False
-    return _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
-                  before=_ABSENT, expected=201, run_id=run_id,
-                  condition={"HTTP_IF_NONE_MATCH": "*"})
+    return _apply(gate, request, preview, ABSENT, recheck,
+                  policy_revision=policy_revision, actor=actor, device=device, now=now)
 
 
-def _apply(gate, request, preview, policy_revision, actor, device, now, recheck, *,
-           before, expected, condition, run_id):
-    """Apply one reviewed preview. Results carry no item contents.
+def _apply(gate, request, preview, before, recheck, **who):
+    """Check a reviewed preview against the whole collection, then write.
 
     status is "restored", "already_current", "refused", "not_applied" or
     "unconfirmed". After "unconfirmed" the caller must look at the item
-    before trying again; nothing here retries a write by itself.
+    before trying again; nothing here retries a write by itself. Results
+    carry no item contents.
     """
     if not isinstance(gate, FixturePolicyGate):
         raise ValueError("invalid fixture restore request")
-    mime = _TYPES.get(preview.resource[-4:]) if type(preview.resource) is str else None
-    if mime is None:
-        return _refused("unsupported_resource_type")
+    scope = dict(account=preview.account, collection=preview.collection)
+    reason, _ = _permit(gate, preview.resource, preview.target_revision, **scope, **who)
+    if reason:
+        return _refused(reason)
     journal = gate._store.journal
-    who = dict(account=preview.account, collection=preview.collection,
-               actor=actor, device=device, now=now)
-
-    decision = gate.authorize(revision=policy_revision, action="write", **who)
-    if not decision.allowed:
-        return _refused(decision.reason)
-    decision, payload = gate.recover_revision(
-        policy_revision=policy_revision, resource=preview.resource,
-        resource_revision=preview.target_revision, **who)
-    if not decision.allowed:
-        return _refused(decision.reason)
-    if '"' + sha256(payload).hexdigest() + '"' != preview.target_revision:
-        return _refused("revision_unavailable")
     try:
-        text = payload.decode("utf-8")
-    except UnicodeDecodeError:
-        return _refused("revision_unavailable")
-
-    try:
-        path = _scope(preview.account, preview.collection) + preview.resource
-        current = capture_observed(request, account=preview.account,
-                                   collection=preview.collection)
+        current = capture_observed(request, **scope)
         already_current = recheck(journal, current)
     except Exception:
         # Includes a changed collection, an altered preview and a missing receipt.
         return _refused("preview_no_longer_valid")
     if already_current:
         return RestoreResult("already_current", "no_write_needed")
-
     try:
-        safety = record_observation(journal, current, account=preview.account,
-                                    collection=preview.collection)
-        if before != _ABSENT:
-            kept = journal.recover(preview.account, preview.collection, preview.resource, before)
-            if '"' + sha256(kept).hexdigest() + '"' != before:
-                raise ValueError("current version not preserved")
+        safety = record_observation(journal, current, **scope)
     except Exception:
         return _refused("current_version_not_preserved")
+    return write_item(gate, request, resource=preview.resource, before=before,
+                      target=preview.target_revision, safety_receipt_id=safety, **scope, **who)
 
+
+def _permit(gate, resource, target, *, account, collection, policy_revision, actor, device, now):
+    """Return why the write may not happen, or None and the text to write."""
+    if type(resource) is not str or not _NAME.fullmatch(resource) or resource[-4:] not in _TYPES:
+        return "unsupported_resource_type", None
+    who = dict(account=account, collection=collection, actor=actor, device=device, now=now)
+    decision = gate.authorize(revision=policy_revision, action=_action(target), **who)
+    if not decision.allowed:
+        return decision.reason, None
+    if target == ABSENT:
+        decision = gate.authorize(revision=policy_revision, action="recover", **who)
+        return (None if decision.allowed else decision.reason), None
+    decision, payload = gate.recover_revision(
+        policy_revision=policy_revision, resource=resource, resource_revision=target, **who)
+    if not decision.allowed:
+        return decision.reason, None
+    try:
+        if _etag(payload) != target:
+            raise ValueError("wrong revision")
+        return None, payload.decode("utf-8")
+    except ValueError:
+        return "revision_unavailable", None
+
+
+def _action(target):
+    return "delete" if target == ABSENT else "write"
+
+
+def write_item(gate, request, *, account, collection, resource, before, target,
+               safety_receipt_id, policy_revision, actor, device, now, run_id=None):
+    """Bring one item from one known version to another. See the module text.
+
+    before and target are versions or ABSENT. Removing needs the delete
+    permission, everything else the write permission, and both need recover.
+    """
+    if not isinstance(gate, FixturePolicyGate):
+        raise ValueError("invalid fixture restore request")
+    scope = dict(account=account, collection=collection)
+    reason, text = _permit(gate, resource, target, policy_revision=policy_revision,
+                           actor=actor, device=device, now=now, **scope)
+    if reason:
+        return RestoreResult("refused", reason, False, safety_receipt_id)
+    journal = gate._store.journal
+    path = _scope(account, collection) + resource
+    found, headers = _read(request, path, **{write_fence.HEADER: write_fence.CHECK})
+    if found is None:
+        return RestoreResult("refused", "resource_unreadable", False, safety_receipt_id)
+    if not write_fence.guards(journal, headers):
+        return RestoreResult("refused", "no_write_fence", False, safety_receipt_id)
+    if found != before:
+        return RestoreResult("refused", "item_changed_after_preview", False, safety_receipt_id)
+    try:
+        if before != ABSENT and _etag(journal.recover(account, collection, resource, before)) != before:
+            raise ValueError("wrong revision")
+    except Exception:
+        return RestoreResult("refused", "current_version_not_preserved", False, safety_receipt_id)
     try:
         attempt = restore_attempts.start(
-            journal, account=preview.account, collection=preview.collection,
-            resource=preview.resource, before=before, target_revision=preview.target_revision,
-            safety_receipt_id=safety, started_at=now, run_id=run_id)
+            journal, resource=resource, before=before, target_revision=target,
+            safety_receipt_id=safety_receipt_id, started_at=now, run_id=run_id, **scope)
     except restore_attempts.UnsettledAttempt:
-        return RestoreResult("refused", "earlier_attempt_unsettled", False, safety)
+        return RestoreResult("refused", "earlier_attempt_unsettled", False, safety_receipt_id)
     except Exception:
-        return RestoreResult("refused", "attempt_not_recorded", False, safety)
+        return RestoreResult("refused", "attempt_not_recorded", False, safety_receipt_id)
 
-    decision = gate.authorize(revision=policy_revision, action="write", **who)
+    decision = gate.authorize(revision=policy_revision, actor=actor, device=device,
+                              action=_action(target), now=now, **scope)
     if not decision.allowed:
         still_open = not _finish(journal, attempt, "not_sent")
-        return RestoreResult("refused", decision.reason, False, safety, attempt.attempt_id, still_open)
-
+        return RestoreResult("refused", decision.reason, False, safety_receipt_id,
+                             attempt.attempt_id, still_open)
+    headers = {write_fence.HEADER: attempt.attempt_id}
+    headers |= {"HTTP_IF_NONE_MATCH": "*"} if before == ABSENT else {"HTTP_IF_MATCH": before}
     try:
-        request("PUT", path, text, expected=expected, mime=mime, **condition)
+        if target == ABSENT:
+            request("DELETE", path, expected=200, **headers)
+        else:
+            request("PUT", path, text, expected=201 if before == ABSENT else 204,
+                    mime=_TYPES[resource[-4:]], **headers)
     except Exception:
         # Refused, failed or answered with an error after it was applied.
-        # The read below tells which; the error text may hold private data.
+        # _settle tells which; the error text may hold private data.
         pass
     status, reason, still_open = _settle(journal, request, attempt)
-    return RestoreResult(status, reason, True, safety, attempt.attempt_id, still_open)
-
-
-def remove_restored(gate, request, *, account, collection, resource, revision,
-                    policy_revision, actor, device, now, run_id):
-    """Remove an item that a run brought back, only while it is unchanged.
-
-    Needs the delete and recover permissions. The removed version stays in
-    the history, so this can be undone as well.
-    """
-    if not isinstance(gate, FixturePolicyGate) or type(resource) is not str or not _NAME.fullmatch(resource):
-        raise ValueError("invalid fixture removal request")
-    journal = gate._store.journal
-    who = dict(account=account, collection=collection, actor=actor, device=device, now=now)
-    decision = gate.authorize(revision=policy_revision, action="delete", **who)
-    if not decision.allowed:
-        return _refused(decision.reason)
-    decision, _ = gate.recover_revision(policy_revision=policy_revision, resource=resource,
-                                        resource_revision=revision, **who)
-    if not decision.allowed:
-        return _refused(decision.reason)
-    try:
-        path = _scope(account, collection) + resource
-        current = capture_observed(request, account=account, collection=collection)
-        if not any(r.resource == resource and r.revision == revision for r in current.revisions):
-            return _refused("preview_no_longer_valid")
-        safety = record_observation(journal, current, account=account, collection=collection)
-    except Exception:
-        return _refused("current_version_not_preserved")
-    try:
-        attempt = restore_attempts.start(
-            journal, account=account, collection=collection, resource=resource, before=revision,
-            target_revision=_ABSENT, safety_receipt_id=safety, started_at=now, run_id=run_id)
-    except restore_attempts.UnsettledAttempt:
-        return RestoreResult("refused", "earlier_attempt_unsettled", False, safety)
-    except Exception:
-        return RestoreResult("refused", "attempt_not_recorded", False, safety)
-    decision = gate.authorize(revision=policy_revision, action="delete", **who)
-    if not decision.allowed:
-        still_open = not _finish(journal, attempt, "not_sent")
-        return RestoreResult("refused", decision.reason, False, safety, attempt.attempt_id, still_open)
-    try:
-        request("DELETE", path, expected=200, HTTP_IF_MATCH=revision)
-    except Exception:
-        pass  # As in _apply: the read below decides.
-    status, reason, still_open = _settle(journal, request, attempt)
-    return RestoreResult(status, reason, True, safety, attempt.attempt_id, still_open)
+    return RestoreResult(status, reason, True, safety_receipt_id, attempt.attempt_id, still_open)
 
 
 def _finish(journal, attempt, outcome):
@@ -273,8 +267,17 @@ def _finish(journal, attempt, outcome):
 
 
 def _settle(journal, request, attempt):
-    """Read the item and close the note. Never writes to the collection."""
-    found = _state(request, _scope(attempt.account, attempt.collection) + attempt.resource)
+    """Find out how the write ended and close the note. Never writes an item."""
+    try:
+        if restore_attempts.close_unadmitted(journal, attempt):
+            # The write never came to the engine, and from now on it cannot.
+            return "not_applied", "never_reached_the_server", False
+        instance = restore_attempts.writing(journal, attempt)
+    except Exception:
+        return "unconfirmed", "note_unreadable", True
+    if instance is not None and write_fence.is_alive(journal, instance):
+        return "unconfirmed", "still_writing", True
+    found, _ = _read(request, _scope(attempt.account, attempt.collection) + attempt.resource)
     if found is None:
         return "unconfirmed", "resource_unreadable", True
     outcome, status, reason = (

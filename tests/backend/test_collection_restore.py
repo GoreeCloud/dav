@@ -21,7 +21,7 @@ spec.loader.exec_module(base)
 from services.dav_policy import restore_attempts  # noqa: E402 (path set by base)
 from services.dav_policy.collection_restore import (  # noqa: E402
     apply_collection, preview_collection_restore, preview_collection_undo)
-from services.dav_policy.guarded_restore import remove_restored, settle_attempt  # noqa: E402
+from services.dav_policy.guarded_restore import settle_attempt, write_item  # noqa: E402
 
 SCOPE, event = base.SCOPE, base.event
 
@@ -40,6 +40,8 @@ class CollectionTests(unittest.TestCase):
         self.journal = base.RecoveryJournal(
             Path(temp.name) / "history.sqlite",
             codec=base.FixturePayloadCodec(base.AESGCM.generate_key(bit_length=256)))
+        self.fence = self.f.app = base.WriteFence(self.f.app, self.journal)
+        self.addCleanup(self.fence.close)
         self.store = base.FamilyPolicyStore(self.journal)
         self.store.create(**SCOPE)
         self.gate = base.FixturePolicyGate(self.store)
@@ -229,6 +231,8 @@ class CollectionTests(unittest.TestCase):
         child = os.fork()
         if not child:
             try:
+                # The server lives in the process that stops.
+                self.f.app = base.WriteFence(self.fence._app, self.journal)
                 self.apply(request=self.before_write(2, lambda: os._exit(9)))
             finally:
                 os._exit(1)
@@ -254,9 +258,9 @@ class CollectionTests(unittest.TestCase):
 
     def remove(self, actor):
         found = {r.resource: r.revision for r in self.capture().revisions}
-        return remove_restored(self.gate, self.request, resource="d.ics", revision=found["d.ics"],
-                               policy_revision=self.policy, actor=actor, device="phone", now=10,
-                               run_id="1" * 32, **SCOPE)
+        return write_item(self.gate, self.request, resource="d.ics", before=found["d.ics"],
+                          target=restore_attempts.ABSENT, safety_receipt_id=self.receipt,
+                          policy_revision=self.policy, actor=actor, device="phone", now=10, **SCOPE)
 
     def test_removal_needs_its_own_permission(self):
         self.grant("write", "recover", actor="helper")
@@ -275,6 +279,23 @@ class CollectionTests(unittest.TestCase):
             result = self.remove("parent")
         self.assertEqual((result.status, result.write_sent, self.open()), ("refused", False, ()))
         self.assertIn("d", self.contents())
+
+    def write(self, name, before):
+        target = {r["resource"]: r["revision"] for r in base.verify_observation_receipt(
+            self.journal, receipt_id=self.receipt, **SCOPE)["resources"]}[name]
+        return write_item(self.gate, self.request, resource=name, before=before, target=target,
+                          safety_receipt_id=self.receipt, policy_revision=self.policy,
+                          actor="parent", device="phone", now=10, **SCOPE)
+
+    def test_single_write_looks_at_the_item_first(self):
+        old = {r.resource: r.revision for r in self.capture().revisions}["a.ics"]
+        base.record_observation(self.journal, self.capture(), **SCOPE)
+        self.put("a", "Edited meanwhile", 204)
+        self.assertNothingWritten(self.write("a.ics", old), "item_changed_after_preview")
+
+    def test_single_write_needs_the_replaced_version_in_the_history(self):
+        now = {r.resource: r.revision for r in self.capture().revisions}["a.ics"]
+        self.assertNothingWritten(self.write("a.ics", now), "current_version_not_preserved")
 
     def test_undo_needs_a_real_run(self):
         with self.assertRaises(KeyError):

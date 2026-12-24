@@ -56,6 +56,8 @@ class AttemptTests(unittest.TestCase):
         child = os.fork()
         if not child:
             try:
+                # The server lives in the process that stops.
+                self.f.app = base.WriteFence(self.fence._app, self.journal)
                 (apply or self.apply)(request=request)
             finally:
                 os._exit(1)
@@ -215,6 +217,7 @@ class AttemptTests(unittest.TestCase):
             stored, = db.execute("SELECT payload FROM restore_attempts").fetchone()
             self.assertNotIn(b"a.ics", stored)
             db.execute("UPDATE restore_attempts SET collection='other'")
+            db.execute("UPDATE restore_open SET collection='other'")
         with self.assertRaises(ValueError):
             restore_attempts.open_attempts(self.journal, account="fixture", collection="other")
 

@@ -20,22 +20,19 @@ from dataclasses import dataclass
 
 from . import restore_attempts
 from .dav_observation import _scope, capture_observed
-from .guarded_restore import (
-    _ABSENT, _TYPES, _finish, _state, apply_deleted_restore, apply_observed_restore,
-    preview_deleted_restore, remove_restored)
+from .guarded_restore import _TYPES, _finish, _read, write_item
 from .observation_history import _validate, record_observation, verify_observation_receipt
-from .observed_restore import preview_observed_restore
 from .policy_gate import FixturePolicyGate
+from .restore_attempts import ABSENT
 
 
 @dataclass(frozen=True)
 class Step:
     action: str
     resource: str
+    # Versions, or ABSENT.
     before: str
     target: str
-    # Receipt that holds the target version. None for "remove".
-    receipt_id: str | None
 
 
 @dataclass(frozen=True)
@@ -74,7 +71,7 @@ def _leave(names):
 
 
 def _action(before, target):
-    return "remove" if target == _ABSENT else "bring_back" if before == _ABSENT else "change"
+    return "remove" if target == ABSENT else "bring_back" if before == ABSENT else "change"
 
 
 def preview_collection_restore(journal, request, current, *, account, collection,
@@ -98,10 +95,10 @@ def preview_collection_restore(journal, request, current, *, account, collection
         elif name[-4:] not in _TYPES:
             raise ValueError("unsupported resource type")
         else:
-            before = now.get(name) or _state(request, _scope(account, collection) + name)
-            if name not in now and before != _ABSENT:
+            before = now.get(name) or _read(request, _scope(account, collection) + name)[0]
+            if name not in now and before != ABSENT:
                 raise ValueError("resource not confirmed as deleted")
-            steps.append(Step(_action(before, target), name, before, target, receipt_id))
+            steps.append(Step(_action(before, target), name, before, target))
     return _preview(account, collection, current, receipt_id, False, steps, unchanged, kept, leave)
 
 
@@ -121,7 +118,7 @@ def preview_collection_undo(journal, request, current, *, account, collection, r
             raise ValueError("fixture run has an unsettled item")
         if outcome != "restored":
             continue
-        found = now.get(name) or _state(request, _scope(account, collection) + name)
+        found = now.get(name) or _read(request, _scope(account, collection) + name)[0]
         if found is None:
             raise ValueError("resource cannot be read")
         if name in leave:
@@ -129,9 +126,8 @@ def preview_collection_undo(journal, request, current, *, account, collection, r
         elif found != item.target_revision:
             kept.append((name, "changed_later"))
         else:
-            action = _action(item.target_revision, item.before)
-            steps.append(Step(action, name, item.target_revision, item.before,
-                              None if action == "remove" else item.safety_receipt_id))
+            steps.append(Step(_action(item.target_revision, item.before), name,
+                              item.target_revision, item.before))
     return _preview(account, collection, current, run_id, True, steps, [], kept, leave)
 
 
@@ -185,36 +181,14 @@ def apply_collection(gate, request, preview, *, policy_revision, actor, device, 
 
     done = []
     for step in preview.steps:
-        status, reason = _apply_step(gate, journal, request, step, scope, who, run.attempt_id)
-        if status != "restored":
+        # The run has stored the whole collection, so each step only needs to
+        # look at its own item. It must still be as the preview showed it.
+        result = write_item(gate, request, resource=step.resource, before=step.before, target=step.target,
+                            safety_receipt_id=safety, run_id=run.attempt_id, **scope, **who)
+        if result.status != "restored":
             rest = tuple(s.resource for s in preview.steps[len(done) + 1:])
-            return CollectionResult("stopped", reason, tuple(done), step.resource, rest, run.attempt_id,
+            return CollectionResult("stopped", result.reason, tuple(done), step.resource, rest, run.attempt_id,
                                     safety, not _finish(journal, run, "stopped"))
         done.append(step.resource)
     return CollectionResult("restored", "verified_by_read", tuple(done), None, (), run.attempt_id,
                             safety, not _finish(journal, run, "restored"))
-
-
-def _apply_step(gate, journal, request, step, scope, who, run_id):
-    if step.action == "remove":
-        result = remove_restored(gate, request, resource=step.resource, revision=step.before,
-                                 run_id=run_id, **scope, **who)
-        return result.status, result.reason
-    try:
-        # The collection changed with the previous step, so look again. The
-        # item itself must still be as the person saw it in the preview.
-        current = capture_observed(request, **scope)
-        if step.action == "change":
-            item = preview_observed_restore(journal, current, resource=step.resource,
-                                            receipt_id=step.receipt_id, **scope)
-            before, apply = item.expected_current, apply_observed_restore
-        else:
-            item = preview_deleted_restore(journal, request, current, resource=step.resource,
-                                           receipt_id=step.receipt_id, **scope)
-            before, apply = _ABSENT, apply_deleted_restore
-        if (before, item.target_revision) != (step.before, step.target):
-            raise ValueError("item changed after the preview")
-    except Exception:
-        return "refused", "item_changed_after_preview"
-    result = apply(gate, request, item, run_id=run_id, **who)
-    return result.status, result.reason
