@@ -2,8 +2,9 @@
 """Put one synthetic item back to a preserved version, or bring it back.
 
 The only code in this package that writes to a DAV collection. It accepts
-only the trusted in-process fixture transport and one item at a time. It
-never deletes anything.
+only the trusted in-process fixture transport and one item at a time.
+collection_restore uses it for whole collections. The only thing it can
+remove is an item that DAV itself brought back, to undo that.
 
 Two cases, with one order of work:
  - an item that exists now returns to an earlier version;
@@ -109,7 +110,7 @@ def preview_deleted_restore(journal, request, current: Observation, *, account,
                                  current.generation, target["revision"], target["size"])
 
 
-def apply_observed_restore(gate, request, preview, *, policy_revision, actor, device, now):
+def apply_observed_restore(gate, request, preview, *, policy_revision, actor, device, now, run_id=None):
     """Return an existing item to the previewed version. See _apply."""
     if type(preview) is not ObservedRestorePreview:
         raise ValueError("invalid fixture restore request")
@@ -117,11 +118,11 @@ def apply_observed_restore(gate, request, preview, *, policy_revision, actor, de
     def recheck(journal, current):
         return revalidate_observed_restore(journal, preview, current).status == "already_current"
     return _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
-                  before=preview.expected_current, expected=204,
+                  before=preview.expected_current, expected=204, run_id=run_id,
                   condition={"HTTP_IF_MATCH": preview.expected_current})
 
 
-def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, device, now):
+def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, device, now, run_id=None):
     """Create a deleted item again in the previewed version. See _apply."""
     if type(preview) is not DeletedRestorePreview:
         raise ValueError("invalid fixture restore request")
@@ -134,11 +135,12 @@ def apply_deleted_restore(gate, request, preview, *, policy_revision, actor, dev
             raise ValueError("stale or invalid fixture preview")
         return False
     return _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
-                  before=_ABSENT, expected=201, condition={"HTTP_IF_NONE_MATCH": "*"})
+                  before=_ABSENT, expected=201, run_id=run_id,
+                  condition={"HTTP_IF_NONE_MATCH": "*"})
 
 
 def _apply(gate, request, preview, policy_revision, actor, device, now, recheck, *,
-           before, expected, condition):
+           before, expected, condition, run_id):
     """Apply one reviewed preview. Results carry no item contents.
 
     status is "restored", "already_current", "refused", "not_applied" or
@@ -194,7 +196,7 @@ def _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
         attempt = restore_attempts.start(
             journal, account=preview.account, collection=preview.collection,
             resource=preview.resource, before=before, target_revision=preview.target_revision,
-            safety_receipt_id=safety, started_at=now)
+            safety_receipt_id=safety, started_at=now, run_id=run_id)
     except restore_attempts.UnsettledAttempt:
         return RestoreResult("refused", "earlier_attempt_unsettled", False, safety)
     except Exception:
@@ -211,6 +213,52 @@ def _apply(gate, request, preview, policy_revision, actor, device, now, recheck,
         # Refused, failed or answered with an error after it was applied.
         # The read below tells which; the error text may hold private data.
         pass
+    status, reason, still_open = _settle(journal, request, attempt)
+    return RestoreResult(status, reason, True, safety, attempt.attempt_id, still_open)
+
+
+def remove_restored(gate, request, *, account, collection, resource, revision,
+                    policy_revision, actor, device, now, run_id):
+    """Remove an item that a run brought back, only while it is unchanged.
+
+    Needs the delete and recover permissions. The removed version stays in
+    the history, so this can be undone as well.
+    """
+    if not isinstance(gate, FixturePolicyGate) or type(resource) is not str or not _NAME.fullmatch(resource):
+        raise ValueError("invalid fixture removal request")
+    journal = gate._store.journal
+    who = dict(account=account, collection=collection, actor=actor, device=device, now=now)
+    decision = gate.authorize(revision=policy_revision, action="delete", **who)
+    if not decision.allowed:
+        return _refused(decision.reason)
+    decision, _ = gate.recover_revision(policy_revision=policy_revision, resource=resource,
+                                        resource_revision=revision, **who)
+    if not decision.allowed:
+        return _refused(decision.reason)
+    try:
+        path = _scope(account, collection) + resource
+        current = capture_observed(request, account=account, collection=collection)
+        if not any(r.resource == resource and r.revision == revision for r in current.revisions):
+            return _refused("preview_no_longer_valid")
+        safety = record_observation(journal, current, account=account, collection=collection)
+    except Exception:
+        return _refused("current_version_not_preserved")
+    try:
+        attempt = restore_attempts.start(
+            journal, account=account, collection=collection, resource=resource, before=revision,
+            target_revision=_ABSENT, safety_receipt_id=safety, started_at=now, run_id=run_id)
+    except restore_attempts.UnsettledAttempt:
+        return RestoreResult("refused", "earlier_attempt_unsettled", False, safety)
+    except Exception:
+        return RestoreResult("refused", "attempt_not_recorded", False, safety)
+    decision = gate.authorize(revision=policy_revision, action="delete", **who)
+    if not decision.allowed:
+        still_open = not _finish(journal, attempt, "not_sent")
+        return RestoreResult("refused", decision.reason, False, safety, attempt.attempt_id, still_open)
+    try:
+        request("DELETE", path, expected=200, HTTP_IF_MATCH=revision)
+    except Exception:
+        pass  # As in _apply: the read below decides.
     status, reason, still_open = _settle(journal, request, attempt)
     return RestoreResult(status, reason, True, safety, attempt.attempt_id, still_open)
 
@@ -242,6 +290,9 @@ def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, no
     Needs the recover permission. The collection is only read. "unconfirmed"
     with attempt_open=False means that the item now holds something else, such
     as an edit from another device, and that a person should look at it.
+
+    An interrupted run is closed as "stopped" once its items are settled. What
+    it did can then be undone, or the rest restored with a new preview.
     """
     if not isinstance(gate, FixturePolicyGate) or type(attempt) is not restore_attempts.Attempt:
         raise ValueError("invalid fixture attempt")
@@ -251,8 +302,15 @@ def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, no
     if not decision.allowed:
         return RestoreResult("refused", decision.reason, attempt_id=attempt.attempt_id, attempt_open=True)
     journal = gate._store.journal
-    if attempt not in restore_attempts.open_attempts(
-            journal, account=attempt.account, collection=attempt.collection):
+    still_open = restore_attempts.open_attempts(
+        journal, account=attempt.account, collection=attempt.collection)
+    if attempt not in still_open:
         raise ValueError("fixture attempt is not open")
+    if attempt.resource == restore_attempts.RUN:
+        if any(a.run_id == attempt.attempt_id for a in still_open):
+            return RestoreResult("refused", "earlier_attempt_unsettled", False,
+                                 attempt.safety_receipt_id, attempt.attempt_id, True)
+        return RestoreResult("stopped", "run_interrupted", False, attempt.safety_receipt_id,
+                             attempt.attempt_id, not _finish(journal, attempt, "stopped"))
     status, reason, still_open = _settle(journal, request, attempt)
     return RestoreResult(status, reason, False, attempt.safety_receipt_id, attempt.attempt_id, still_open)
