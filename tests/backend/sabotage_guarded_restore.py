@@ -97,7 +97,6 @@ CASES = {
         ENGINE, 'if collection.etag != environ.get("HTTP_IF_MATCH"):', "if False:"),
     "a run stores the same event twice": (ENGINE, "                if item.uid in uids:", "                if False:"),
     "a run replaces a file that cannot be read": (ENGINE, "            if name not in readable and ", "            if False and "),
-    "a single restore replaces a file that cannot be read": (ENGINE, "                if self._unreadable(path):", "                if False:"),
     "a run stores something else than asked": (ENGINE, "        if item.serialize() != text:", "        if False:"),
     "a failed exchange goes unnoticed": (ENGINE, '            raise RuntimeError("folders cannot', '            print("folders cannot'),
     "leftovers of a killed server stay": (ENGINE, "            shutil.rmtree(folder, ignore_errors=True)", "            pass"),

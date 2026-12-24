@@ -316,8 +316,10 @@ class CollectionTests(unittest.TestCase):
 
     def test_no_exchange_means_no_change(self):
         """For example on a file system that cannot do it."""
+        answers = []
         with patch("radicale.pathutils.renameat2", lambda *args: -1):
-            self.assertUntouched(self.apply())
+            self.assertUntouched(self.apply(request=self.at_write(after=lambda: answers.append("done"))))
+        self.assertEqual(answers, [])
         with patch("radicale.pathutils.renameat2", None):
             self.assertUntouched(self.apply())
         self.assertEqual((self.contents(), self.leftovers()), (self.broken, []))

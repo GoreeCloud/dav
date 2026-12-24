@@ -7,8 +7,8 @@ folders are exchanged with one system call. Another device sees the collection
 as it was or as it became, never something in between, and a crash leaves one
 of the two.
 
-The engine answers 404 for a file that is there but that it cannot read.
-Neither kind of restore replaces such a file.
+The engine answers 404 for a file that is there but that it cannot read. It
+refuses to write over such a file, and so does this.
 
 Only the write fence can ask for this, with a Plan in the WSGI environment; no
 HTTP header can put one there. Sign-in and rights are the engine's own.
@@ -37,21 +37,6 @@ _AT_FDCWD = -100
 
 
 class DavEngine(Application):
-
-    def do_PUT(self, environ, base_prefix, path, user, user_groups, request_info):
-        if environ.get("HTTP_IF_NONE_MATCH") == "*":
-            with self._storage.acquire_lock("r", user, path=path, request="PUT"):
-                if self._unreadable(path):
-                    return httputils.CONFLICT
-        return super().do_PUT(environ, base_prefix, path, user, user_groups, request_info)
-
-    def _unreadable(self, path):
-        try:
-            file = pathutils.path_to_filesystem(
-                self._storage._get_collection_root_folder(), pathutils.strip_path(path))
-        except ValueError:
-            return False
-        return os.path.lexists(file) and next(iter(self._storage.discover(path)), None) is None
 
     def do_POST(self, environ, base_prefix, path, user, user_groups, request_info):
         plan = environ.get(PLAN)
