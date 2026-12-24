@@ -1,107 +1,109 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check a built image from the inside. Made-up data, loopback only.
+"""Check a built image from the inside. Made-up data, no network.
 
-Run it in a container with no network, a read-only root and a temporary
-storage folder, as shown in README.md.
+check-image.sh runs it in a container with a read-only root and temporary
+folders for the settings, the data and the socket file.
 """
 from base64 import b64encode
+import http.client
 from importlib.metadata import PackageNotFoundError, version
+import json
 import os
 from pathlib import Path
-import secrets
 import shutil
+import socket
 import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 
-CONF = "/etc/goreecloud-dav/radicale.conf"
-STORE = Path("/var/lib/goreecloud-dav")
-URL = "http://127.0.0.1:5232"
+CONF, DATA, RUN = Path("/etc/goreecloud-dav"), Path("/var/lib/goreecloud-dav"), Path("/run/goreecloud-dav")
+SETTINGS, SOCKET = CONF / "dav.toml", RUN / "dav.sock"
+ITEM = "/ann/home/a.ics"
 EVENT = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic fixture//EN\r\nBEGIN:VEVENT\r\n"
          "UID:image-check\r\nDTSTAMP:20261215T000000Z\r\nDTSTART:20270115T100000Z\r\n"
-         "DTEND:20270115T110000Z\r\nSUMMARY:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+         "SUMMARY:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+SERVER = [sys.executable, "-m", "services.dav_policy.server", str(SETTINGS)]
 
 
-def call(method, path, body=None, user=None, password=None, **headers):
-    request = urllib.request.Request(URL + path, data=body.encode() if body else None, method=method,
-                                     headers={"Depth": "0", **headers})
-    if user:
-        request.add_header("Authorization", "Basic " + b64encode(f"{user}:{password}".encode()).decode())
-    try:
-        with opener.open(request, timeout=10) as answer:
-            return answer.status, answer.read().decode(), answer.headers.get("ETag")
-    except urllib.error.HTTPError as error:
-        return error.code, "", None
+def admin(*arguments):
+    done = subprocess.run([sys.executable, "-m", "services.dav_policy.admin", str(SETTINGS), *arguments],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+class Connection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(10)
+        self.sock.connect(str(SOCKET))
+
+
+def call(method, path, body=None, person=None, **headers):
+    if person:
+        login = f"{person['user']}:{person['password']}"
+        headers["Authorization"] = "Basic " + b64encode(login.encode()).decode()
+    connection = Connection("localhost")
+    connection.request(method, path, body, {"Content-Type": "text/calendar", "Depth": "0"} | {
+        name.replace("_", "-"): value for name, value in headers.items()})
+    answer = connection.getresponse()
+    text = answer.read().decode()
+    connection.close()
+    return answer.status, text
 
 
 class Server:
-    def __init__(self, config):
-        self.config = config
-
     def __enter__(self):
-        self.process = subprocess.Popen([sys.executable, "-m", "radicale", "--config", self.config])
-        for _ in range(100):
-            assert self.process.poll() is None, "server stopped before it was ready"
-            try:
-                call("GET", "/")
-                return self
-            except urllib.error.URLError:
-                time.sleep(0.2)
-        raise AssertionError("server not ready")
+        self.process = subprocess.Popen(SERVER, stdout=subprocess.PIPE, text=True)
+        assert self.process.stdout.readline() == "ready\n", "the server did not start"
+        return self
 
     def __exit__(self, *_):
         self.process.terminate()
-        try:
-            self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+        assert self.process.wait(30) == 0
 
 
 assert (os.getuid(), os.getgid()) == (10001, 10001)
 assert os.statvfs("/").f_flag & os.ST_RDONLY
 assert sys.version_info[:2] == (3, 12)
-assert (version("Radicale"), version("vobject")) == ("3.9.4", "0.9.12")
-for name in ("pip", "pytest", "setuptools"):
+assert (version("Radicale"), version("vobject"), version("cryptography"), version("PyJWT"), version("waitress")) == (
+    "3.9.4", "0.9.12", "51.0.1", "2.15.1", "3.0.2")
+for name in ("pip", "pytest", "setuptools", "aiohttp"):
     try:
         version(name)
     except PackageNotFoundError:
         continue
     raise AssertionError(f"{name} is present")
-assert not shutil.which("pip") and not shutil.which("apk")
-assert not os.path.exists("/build")
-assert os.access(STORE, os.W_OK) and os.access(CONF, os.R_OK) and not os.access(CONF, os.W_OK)
-print("PASS: not root, read-only, exact versions, no installers")
+assert not shutil.which("pip") and not shutil.which("apk") and not os.path.exists("/build")
+code = Path("/opt/dav/app/services/dav_policy")
+assert (code / "server.py").is_file() and not any(os.access(p, os.W_OK) for p in (code, *code.iterdir()))
+assert not Path("/opt/dav/app/tests").exists()
+print("PASS: not root, read-only, exact versions, no installers, no tests")
 
-with Server(CONF):
-    assert call("PROPFIND", "/made-up/")[0] == 401
-    assert call("PROPFIND", "/made-up/", user="made-up", password="guess")[0] == 401
-print("PASS: the default configuration lets nobody in")
+done = subprocess.run(SERVER, capture_output=True, text=True, timeout=60)
+assert done.returncode == 1 and "cannot start" in done.stderr and "Traceback" not in done.stderr
+print("PASS: without settings it does not start")
 
-# A second configuration with two throwaway people, only inside this test.
-from passlib.hash import sha512_crypt
-people = {name: secrets.token_urlsafe(18) for name in ("ann", "ben")}
-(STORE / "people").write_text("".join(f"{n}:{sha512_crypt.using(rounds=5000).hash(p)}\n" for n, p in people.items()))
-(STORE / "test.conf").write_text(Path(CONF).read_text().replace(
-    "type = denyall", f"type = htpasswd\nhtpasswd_filename = {STORE}/people\nhtpasswd_encryption = autodetect"))
-ann, ben = (dict(user=n, password=p) for n, p in people.items())
-item = "/ann/calendar/a.ics"
-with Server(str(STORE / "test.conf")):
-    assert call("PROPFIND", "/ann/", **ann)[0] == 207
-    assert call("MKCALENDAR", "/ann/calendar/", **ann)[0] == 201
-    assert call("PUT", item, EVENT.format("First"), **ann, **{"Content-Type": "text/calendar"})[0] == 201
-    status, first, etag = call("GET", item, **ann)
-    assert status == 200 and "SUMMARY:First" in first
-    assert call("GET", item, **ben)[0] in (403, 404)
-    assert call("PUT", item, EVENT.format("Ben"), **ben, **{"Content-Type": "text/calendar"})[0] in (403, 404)
-    assert call("DELETE", item, **ben)[0] in (403, 404)
-    assert call("GET", item)[0] == 401
-    assert call("PUT", item, EVENT.format("Stale"), **ann, **{"Content-Type": "text/calendar", "If-Match": '"old"'})[0] == 412
-print("PASS: a person reaches only their own calendar, and a stale save is refused")
-with Server(str(STORE / "test.conf")):
-    assert call("GET", item, **ann) == (200, first, etag)
-    assert call("DELETE", item, **ann)[0] == 200
-print("PASS: the calendar is unchanged after a restart")
+SETTINGS.write_text(f'data = "{DATA}/data"\nkey_file = "{CONF}/journal.key"\nlisten = "unix:{SOCKET}"\n')
+admin("prepare")
+for name in ("ann", "ben"):
+    admin("add", "calendar", f"{name}/home", "Home")
+    admin("allow", name, f"{name}/home", "full")
+ann, ben = (admin("add-device", name, "phone", "full") for name in ("ann", "ben"))
+with Server():
+    assert call("GET", ITEM)[0] == 401
+    assert call("GET", ITEM, person=ann | {"password": "guess"})[0] == 401
+    assert call("PUT", ITEM, EVENT.format("First"), ann)[0] == 201
+    assert "SUMMARY:First" in call("GET", ITEM, person=ann)[1]
+    assert call("GET", ITEM, person=ben)[0] == call("PUT", ITEM, EVENT.format("Ben"), ben)[0] == 403
+    assert call("PUT", ITEM, EVENT.format("Stale"), ann, If_Match='"old"')[0] == 412
+    assert call("DELETE", "/ann/home/", person=ann)[0] == 403
+    print("PASS: a person reaches only their own calendar, and a stale save is refused")
+    admin("copy", str(DATA / "copy"))
+    assert call("DELETE", ITEM, person=ann)[0] == 200
+shutil.rmtree(DATA / "data")
+admin("restore-copy", str(DATA / "copy"))
+with Server():
+    assert "SUMMARY:First" in call("GET", ITEM, person=ann)[1]
+    admin("withdraw-device", ann["id"])
+    assert call("GET", ITEM, person=ann)[0] == 401
+print("PASS: a copy made while it runs brings everything back, and a withdrawn device is out at once")

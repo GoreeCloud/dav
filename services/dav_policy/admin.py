@@ -12,6 +12,10 @@
     devices                                     list all device passwords
     add-device PERSON NAME read|full [--days N] make one and show it once
     withdraw-device ID
+    remove-person PERSON                        withdraw all devices and the link
+    copy FOLDER                                 a complete copy, while it runs
+    check-copy FOLDER
+    restore-copy FOLDER                         into an empty data folder
 
 "write" is everything but deleting. Answers are JSON. It works while the
 server runs. Whoever can run this may do everything with DAV: it needs the
@@ -26,9 +30,10 @@ import secrets
 import sys
 import time
 
+from . import snapshot_copy
 from .device_keys import FULL, READ
 from .privacy import PERSON, Grant
-from .server import BadSettings, Site, read_settings
+from .server import BadSettings, Site, read_key, read_settings
 
 _ALLOW = {"read": READ, "write": FULL - {"delete"}, "full": FULL}
 _TAGS = {"calendar": "VCALENDAR", "contacts": "VADDRESSBOOK"}
@@ -71,6 +76,9 @@ def _parser():
     command("devices")
     command("add-device", ("person", plain), ("name", plain), ("access", {"choices": ["full", "read"]}), days=366)
     command("withdraw-device", ("id", plain))
+    command("remove-person", ("person", plain))
+    for name in ("copy", "check-copy", "restore-copy"):
+        command(name, ("folder", plain))
     return parser
 
 
@@ -93,10 +101,23 @@ def prepare(settings):
     return {"prepared": str(data), "keep_safe": str(key)}
 
 
+def _devices(site, now):
+    return [{"id": k.key_id, "person": k.actor, "name": k.device, "access": "full" if set(k.actions) == FULL else "read",
+             "expires_at": k.expires_at, "active": k.usable(now)} for k in site.keys.list()]
+
+
 def run(settings, given, *, now):
     if given.command == "prepare":
         return prepare(settings)
+    if given.command == "check-copy":
+        return snapshot_copy.check(given.folder, read_key(settings["key_file"]))
+    if given.command == "restore-copy":
+        done = snapshot_copy.restore(given.folder, settings["data"], read_key(settings["key_file"]))
+        # A device that was withdrawn after the copy was made works again.
+        return done | {"look_at_these_devices": _devices(Site(settings), now)}
     site = Site(settings)
+    if given.command == "copy":
+        return snapshot_copy.make(site, given.folder, now=now)
     if given.command == "add":
         owner, name = given.place
         site.engine.create_collection(owner, name, _TAGS[given.kind], given.title)
@@ -119,8 +140,13 @@ def run(settings, given, *, now):
         site.people.unlink(given.issuer, given.subject)
         return {"unlinked": True}
     if given.command == "devices":
-        return [{"id": k.key_id, "person": k.actor, "name": k.device, "access": "full" if set(k.actions) == FULL else "read",
-                 "expires_at": k.expires_at, "active": k.usable(now)} for k in site.keys.list()]
+        return _devices(site, now)
+    if given.command == "remove-person":
+        # First the devices: they work without Identity.
+        withdrawn = [k.key_id for k in site.keys.list() if k.actor == given.person and k.usable(now)]
+        for key_id in withdrawn:
+            site.keys.revoke(key_id, now=now)
+        return {"withdrawn_devices": len(withdrawn), "unlinked": site.people.unlink_actor(given.person)}
     if given.command == "add-device":
         key, password = site.keys.issue(actor=given.person, device=given.name, now=now, expires_at=now + given.days * 86400,
                                         actions=FULL if given.access == "full" else READ)

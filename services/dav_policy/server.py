@@ -137,6 +137,20 @@ class Site:
         self.engine = DavEngine(engine_settings)
 
 
+def behind_https(app):
+    """Tell the engine the address that people use: that of the web server in front.
+
+    Without the port an item could not be moved, and without the word "https"
+    the engine's profile for Apple devices would ask for no encryption.
+    """
+    def call(environ, start_response):
+        environ.pop("HTTP_X_SCRIPT_NAME", None)
+        environ["SERVER_PORT"] = "443"
+        environ["HTTP_X_FORWARDED_PROTO"] = "https"
+        return app(environ, start_response)
+    return call
+
+
 def serve(settings, *, ready=lambda server: None):
     where, site = address(settings["listen"]), Site(settings)
     log = logging.getLogger("goreecloud.dav")
@@ -153,7 +167,7 @@ def serve(settings, *, ready=lambda server: None):
             verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],
                                         key=ClientKey.load(identity["client_key_file"]))
             app = DeviceApi(fence, site.keys, site.people, verifier, log=lambda word: log.warning("device page: %s", word))
-        server = waitress.create_server(app, **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
+        server = waitress.create_server(behind_https(app), **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
                                         clear_untrusted_proxy_headers=True)
         ready(server)
         # Waitress finishes the requests that workers already have.

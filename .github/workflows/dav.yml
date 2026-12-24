@@ -98,6 +98,13 @@ jobs:
       - run: ci/setup.sh "$RUNNER_TEMP/dav"
       - name: Build, check and scan
         run: |
-          deploy/container/check-image.sh "$RUNNER_TEMP/dav/wheels" \
+          deploy/container/check-image.sh "$RUNNER_TEMP/dav/container-wheels" \
             docker.io/library/python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc \
             goreecloud-dav-development:ci "$RUNNER_TEMP/image"
+      - name: Sync two devices over HTTPS
+        run: |
+          python3 -m venv "$RUNNER_TEMP/client"
+          "$RUNNER_TEMP/client/bin/pip" install --quiet --require-hashes --only-binary :all: -r requirements/client.txt
+          python3 -B tests/client/https_in_front.py goreecloud-dav-development:ci \
+            docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b \
+            "$RUNNER_TEMP/client/bin/vdirsyncer"

@@ -1,6 +1,8 @@
 **
 !Dockerfile
-!radicale.conf
+!services/
+!services/**
+**/__pycache__/
 !requirements-runtime.txt
 !wheelhouse/
 !wheelhouse/*.whl
