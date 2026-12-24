@@ -29,7 +29,7 @@ MAX_REVISIONS = 200_000
 MAX_ATTEMPTS = 200_000
 MAX_STORED_BYTES = 1024 * 1024 * 1024
 _COUNTED = ("revisions", "conflict_receipts", "conflict_decisions", "family_policies",
-            "observation_receipts", "restore_attempts", "restore_progress")
+            "observation_receipts", "restore_attempts", "restore_progress", "device_keys")
 
 @dataclass(frozen=True)
 class Revision:
@@ -108,6 +108,9 @@ class RecoveryJournal:
               SELECT account, collection, attempt_id FROM restore_attempts AS s WHERE stage='started'
               AND NOT EXISTS (SELECT 1 FROM restore_attempts AS f WHERE f.account=s.account
               AND f.collection=s.collection AND f.attempt_id=s.attempt_id AND f.stage='finished')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS device_keys (
+              key_id TEXT PRIMARY KEY, payload BLOB NOT NULL, digest TEXT NOT NULL
+            ) WITHOUT ROWID""")
             db.execute("""CREATE TABLE IF NOT EXISTS family_policies (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               version INTEGER NOT NULL CHECK(version>0),

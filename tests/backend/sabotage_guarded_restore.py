@@ -18,6 +18,9 @@ ATTEMPTS = "services/dav_policy/restore_attempts.py"
 COLLECTION = "services/dav_policy/collection_restore.py"
 FENCE = "services/dav_policy/write_fence.py"
 ENGINE = "services/dav_policy/engine.py"
+ACCESS = "services/dav_policy/access.py"
+KEYS = "services/dav_policy/device_keys.py"
+GATE = "services/dav_policy/policy_gate.py"
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
     "no If-Match": ('else {"HTTP_IF_MATCH": before}', "else {}"),
@@ -102,6 +105,28 @@ CASES = {
     "leftovers of a killed server stay": (ENGINE, "            shutil.rmtree(folder, ignore_errors=True)", "            pass"),
     "the folder of a running restore is cleared": (
         ENGINE, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n", ""),
+    "a device deletes without the permission": (
+        ENGINE, """        if self._missing(user, path, "delete"):
+            return httputils.NOT_ALLOWED
+        return super().do_DELETE""", "        return super().do_DELETE"),
+    "a device moves items without the permission to delete": (
+        ENGINE, """        # The item disappears from its old place.
+        if self._missing(user, path, "delete"):""", "        if False:"),
+    "a device restores without the permission": (
+        ENGINE, '        if self._missing(user, path, "recover", *["delete"] * removes):', "        if False:"),
+    "a reading device may write": (ACCESS, '"w" * ("write" in allowed)', '"w" * ("read" in allowed)'),
+    "a device sees collections that it may not read": (ACCESS, '"r" * ("read" in allowed)', '"r"'),
+    "an app deletes a whole calendar": (ACCESS, '"permit_delete_collection": "False"', '"permit_delete_collection": "True"'),
+    "an app replaces a whole calendar": (
+        ACCESS, '"permit_overwrite_collection": "False"', '"permit_overwrite_collection": "True"'),
+    "a key opens the account of someone else": (KEYS, " and key.actor == actor", ""),
+    "a wrong secret is accepted": (KEYS, "if right and key", "if key"),
+    "an expired or withdrawn key still works": (KEYS, " and key.usable(now) else None", " else None"),
+    "a withdrawn key still works": (KEYS, "self.revoked_at is None and ", ""),
+    "a half-done withdrawal of a permission is ignored": (
+        GATE, """            policy = self._store.current(account, collection, require_clear=True)
+            return frozenset""", """            policy = self._store.current(account, collection)
+            return frozenset"""),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -125,8 +150,10 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             run = subprocess.run(
-                [sys.executable, "-B", "-m", "unittest", "discover", "-f", "-s", "tests/backend",
-                 "-p", "test_*_restore.py"], cwd=copy, capture_output=True, text=True)
+                [sys.executable, "-B", "-m", "unittest", "-f", "tests/test_device_keys.py",
+                 "tests/backend/test_device_access.py",
+                 *(f"tests/backend/{p.name}" for p in sorted((copy / "tests/backend").glob("test_*_restore.py")))],
+                cwd=copy, capture_output=True, text=True)
         # Only failed tests count. The engine logs lines that start alike.
         return re.findall(r"^(?:FAIL|ERROR): (test_\w+) \(", run.stderr, re.M)
 
