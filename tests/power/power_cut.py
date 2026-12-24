@@ -178,6 +178,10 @@ def check(folder, receipt, policy, states, begun, done):
         # How many restores are visible: all reported ones, and perhaps the next.
         visible = next((i for i in range(done, begun + 1) if states[i] == now), None)
         if visible is None:
+            print("  states that match:", [i for i, s in enumerate(states) if s == now],
+                  "notes:", site.journal.usage()["restore_attempt_count"], "items:", len(now),
+                  "differs from expected in:", sorted(k for k in now.keys() | states[done].keys()
+                                                      if now.get(k) != states[done].get(k)))
             raise Violation("a restore that was reported as done is gone" if now in states[:done]
                             else "the collection is neither the old nor the new one")
         noted = site.journal.usage()["restore_attempt_count"]
@@ -315,7 +319,7 @@ def main():
             for _ in range(options.parts):
                 share = chance.random()
                 parts.append([p for p in pieces(later) if chance.random() < share])
-            for part in parts:
+            for kind, part in enumerate(parts):
                 cuts += 1
                 run("cp", "--sparse=always", str(disk), str(cut))
                 write(cut, part)
@@ -324,6 +328,8 @@ def main():
                         found[(begun_now, *check(at, receipt, policy, states, begun_now, done_now))] += 1
                 except Violation as problem:
                     problems[str(problem)] += 1
+                    print(f"  cut after flush entry {end} of {len(entries)}, with {'none all'.split()[kind] if kind < 2 else 'some'}"
+                          f" of {len(later)} later writes, restores begun {begun_now} done {done_now}: {problem}", flush=True)
                 except Exception as problem:
                     problems[f"DAV does not start or work: {type(problem).__name__}: {problem}"] += 1
     print(f"{cuts} power cuts between {len(ends)} flushes, {sum(problems.values())} problems")
