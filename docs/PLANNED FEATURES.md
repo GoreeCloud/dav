@@ -4,7 +4,7 @@ None of this exists yet. The order can change.
 
 | Feature | Accepted when |
 | --- | --- |
-| Real sign-in | GoreeCloud Identity says who is asking, and two families cannot reach each other's data |
+| Real sign-in | A person signs in with GoreeCloud Identity to create and withdraw device passwords. DAV never sees the password of the account |
 | Management API and command line | Everything a person can do in the interface also works from scripts |
 | DAV Admin | A web interface for collections, devices, permissions, history and backups, usable by keyboard and screen reader |
 | DAV Connect for Android | Contacts, calendars and tasks sync both ways, also after being offline. It will build on DAVx5's open source engine, whose rights review is not finished |
@@ -15,4 +15,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.6. Last edited: 2026-12-24T18:33:54Z.
+Internal document revision: rev.7. Last edited: 2026-12-24T18:39:44Z.

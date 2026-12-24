@@ -6,14 +6,15 @@
 
 DAV will keep a family's calendars, contacts and tasks on its own server, and in step on every device. It uses the open CalDAV and CardDAV standards, so other calendar and contact apps can work with it too.
 
-**Do not use it for real data yet.** This is an early development source. There is no release, no app and no way to sign in for real. Everything here runs on made-up data inside tests.
+**Do not use it for real data yet.** This is an early development source. There is no release, no app and no way to sign in with a GoreeCloud account. Everything here runs on made-up data inside tests.
 
 ## What works today
 
 - **Storage engine:** [Radicale](https://github.com/Kozea/Radicale) 3.9.4 without its web pages, built from source and checked against a recorded checksum. See [imports/radicale](imports/radicale/README.md).
 - **Encrypted history:** earlier versions of an item are kept, encrypted.
 - **Careful restore:** one item, or a whole calendar or address book of up to 10,000 items, can go back to an earlier version. Deleted items come back too, and a restore can be undone. A whole restore happens in one step or not at all. An edit from another device is never overwritten, and after a crash DAV knows what to check.
-- **Protection against mass deletion,** conflict records, family permissions that end when they are withdrawn, and a portable export.
+- **Protection against mass deletion,** conflict records, and a portable export.
+- **Family permissions per device:** every request is checked, and each device has a password of its own that can be withdrawn alone.
 - **A development container** that lets nobody in by default. See [deploy/container](deploy/container/README.md).
 
 These are building blocks. They are not connected into a running service. The exact state and limits are in [IMPLEMENTED FEATURES](docs/IMPLEMENTED%20FEATURES.md).
@@ -32,7 +33,7 @@ ci/setup.sh .work
 
 | Folder | Contents |
 | --- | --- |
-| `services/dav_policy` | Our own code: history, restore, permissions, export |
+| `services/dav_policy` | Our own code: history, restore, device passwords, permissions, export |
 | `apps/cli` | Two small commands that read test files |
 | `imports/radicale` | How the engine is built from upstream |
 | `deploy/container` | The development container |

@@ -11,7 +11,7 @@ from .snapshots import Snapshot, _identifier
 from .portability import MAX_EXPORT_RESOURCES, _export_in
 
 from .family_spaces import FamilyPolicyStore
-from .privacy import Decision, evaluate
+from .privacy import ACTIONS, Decision, evaluate
 
 class FixturePolicyGate:
     """No positive-decision caching; quarantine on uncertain policy state."""
@@ -48,6 +48,22 @@ class FixturePolicyGate:
                                 action=action, now=now)
             except (ValueError, TypeError, OverflowError):
                 return Decision(False, "invalid_policy_request")
+
+    def allowed(self, *, account, collection, actor, device, now):
+        """Every action that the current policy allows, for one request.
+
+        An unclear state refuses this request only. It does not suspend the
+        gate, because a busy database must not lock out a whole family.
+        """
+        if self.suspended:
+            return frozenset()
+        try:
+            policy = self._store.current(account, collection, require_clear=True)
+            return frozenset(action for action in ACTIONS if evaluate(
+                policy, account=account, collection=collection, revision=policy.revision,
+                actor=actor, device=device, action=action, now=now).allowed)
+        except Exception:
+            return frozenset()
 
     def revoke(self, *, account, collection, expected_revision, actor, device):
         """Trusted fixture operator only; failure suspends this entire gate.

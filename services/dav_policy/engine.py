@@ -30,6 +30,8 @@ from radicale.app import Application
 from radicale.app.base import Access
 from radicale.app.put import prepare
 
+from .access import PolicyRights
+from .dav_observation import _scope
 from .write_fence import PLAN
 
 _PREFIX = ".Radicale.tmp-restore-"
@@ -38,11 +40,38 @@ _AT_FDCWD = -100
 
 class DavEngine(Application):
 
+    def create_collection(self, account, collection, tag, name):
+        """For an administrator on this computer. No request leads here."""
+        path = _scope(account, collection)
+        with self._storage.acquire_lock("w", account, path=path):
+            if next(iter(self._storage.discover(path)), None) is not None:
+                raise ValueError("collection already exists")
+            self._storage.create_collection(f"/{account}/")
+            self._storage.create_collection(path, props={"tag": tag, "D:displayname": name})
+
+    def _missing(self, user, path, *actions):
+        """True when family permissions apply and do not include all of these."""
+        return isinstance(self._rights, PolicyRights) and not set(actions) <= self._rights.actions(user, path)
+
+    def do_DELETE(self, environ, base_prefix, path, user, user_groups, request_info):
+        if self._missing(user, path, "delete"):
+            return httputils.NOT_ALLOWED
+        return super().do_DELETE(environ, base_prefix, path, user, user_groups, request_info)
+
+    def do_MOVE(self, environ, base_prefix, path, user, user_groups, request_info):
+        # The item disappears from its old place.
+        if self._missing(user, path, "delete"):
+            return httputils.NOT_ALLOWED
+        return super().do_MOVE(environ, base_prefix, path, user, user_groups, request_info)
+
     def do_POST(self, environ, base_prefix, path, user, user_groups, request_info):
         plan = environ.get(PLAN)
         if plan is None:
             return super().do_POST(environ, base_prefix, path, user, user_groups, request_info)
         if "w" not in Access(self._rights, user, user_groups, path).permissions:
+            return httputils.NOT_ALLOWED
+        removes = any(text is None for _, text in plan.steps)
+        if self._missing(user, path, "recover", *["delete"] * removes):
             return httputils.NOT_ALLOWED
         with self._storage.acquire_lock("r", user, path=path, request="POST"):
             collection = self._collection(path)
