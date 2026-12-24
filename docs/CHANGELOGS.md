@@ -4,7 +4,10 @@ There is no release yet.
 
 ## December 24, 2026
 
-- A whole calendar or address book can go back to an earlier state. A preview lists every change first, the result says what was done and what was not, and the whole restore can be undone.
+- A whole calendar or address book can go back to an earlier state. A preview lists every change first, and the whole restore can be undone.
+- A whole calendar or address book is restored in one step: all of it or nothing. Other devices never see it half done, and a crash cannot leave it half done either. It replaces the restore that wrote one item after another.
+- Restores work for up to 10,000 items and 64 MiB instead of 64 items and 8 MiB.
+- An event that was moved to another name is noticed in the preview and not copied.
 - A restore can no longer be overtaken by its own late write. A new part in front of the storage engine, the write fence, lets a noted write through once, and only while its note is open. A server without the fence is refused before anything is noted or written.
 - Every restore leaves a lasting, encrypted note before it writes. After a crash the note names the item to check, and no other restore of that item can start until someone settles it. Settling only reads the item.
 
@@ -22,4 +25,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.4. Last edited: 2026-12-24T14:23:43Z.
+Internal document revision: rev.5. Last edited: 2026-12-24T18:08:47Z.

@@ -6,6 +6,7 @@ Run with the Python environment of the backend tests. Not a unit test itself.
 from concurrent.futures import ThreadPoolExecutor
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ MODULE = "services/dav_policy/guarded_restore.py"
 ATTEMPTS = "services/dav_policy/restore_attempts.py"
 COLLECTION = "services/dav_policy/collection_restore.py"
 FENCE = "services/dav_policy/write_fence.py"
+ENGINE = "services/dav_policy/engine.py"
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
     "no If-Match": ('else {"HTTP_IF_MATCH": before}', "else {}"),
@@ -27,7 +29,7 @@ CASES = {
     "permission not checked again before the write": (
         "    if not decision.allowed:\n        still_open", "    if False:\n        still_open"),
     "removing needs only the write permission": (
-        'return "delete" if target == ABSENT else "write"', 'return "write"'),
+        COLLECTION, '["delete"] * any(', '[] * any('),
     "preview not rechecked": ("already_current = recheck(journal, current)", "already_current = False"),
     "a collection that cannot be kept is ignored": (
         '        return _refused("current_version_not_preserved")', '        safety = "0" * 64'),
@@ -35,8 +37,9 @@ CASES = {
         '        return RestoreResult("refused", "current_version_not_preserved", False, safety_receipt_id)', "        pass"),
     "the item is not looked at before the write": ("    if found != before:", "    if False:"),
     "answer trusted instead of a read": (
-        "    found, _ = _read(request, _scope(attempt.account, attempt.collection) + attempt.resource)\n",
-        "    found = attempt.target_revision\n"),
+        "    found = _look(request, attempt)\n", '    found = "target"\n'),
+    "a run that is only partly there counts as restored": (
+        'seen.pop() if len(seen) == 1 else "other"', '"target"'),
     "already current is written anyway": ("    if already_current:", "    if False:"),
     "other file types allowed": (" or resource[-4:] not in _TYPES", ""),
     "a gap in the list counts as deleted": (
@@ -53,15 +56,20 @@ CASES = {
     "anyone can settle an attempt": (
         "    if not decision.allowed:\n        return RestoreResult(\"refused\", decision.reason, attempt_id=attempt.attempt_id, attempt_open=True)\n", ""),
     "a full journal keeps a note open": (ATTEMPTS, '    if stage == "started":\n        journal._check', '    if True:\n        journal._check'),
-    "a run closes before its items": (
-        "        if any(a.run_id == attempt.attempt_id for a in still_open):", "        if False:"),
     "other restores start during a run": (
-        ATTEMPTS, "(other.resource == RUN and not own_run)", "False"),
-    "a run goes on after a failed item": (COLLECTION, '        if result.status != "restored":', "        if False:"),
+        ATTEMPTS, " or RUN in (resource, other.resource)", ""),
+    "a run writes to a server without a fence": (
+        COLLECTION, "    if not write_fence.guards(journal, headers):", "    if False:"),
+    "permission not checked again before a run writes": (
+        COLLECTION, '    if reason := refusal():\n        return CollectionResult("refused", reason, run',
+        '    if False:\n        return CollectionResult("refused", reason, run'),
+    "a run brings back an event that was moved": (COLLECTION, "            if _uids(text) & present:", "            if False:"),
+    "a run that changed nothing can be undone": (
+        COLLECTION, '    if outcome not in ("restored", "differs"):', "    if False:"),
     "a run starts from an old preview": (COLLECTION, "    if rebuilt != preview:", "    if False:"),
     "a run starts without every permission": (COLLECTION, "    for action in needed:", "    for action in ():"),
     "an undo touches items that changed later": (
-        COLLECTION, "        elif found != item.target_revision:", "        elif False:"),
+        COLLECTION, "        elif found != target:", "        elif False:"),
     "a run accepts an unconfirmed deletion": (
         COLLECTION, "            if name not in now and before != ABSENT:", "            if False:"),
     "a restore writes to a server without a fence": (
@@ -80,6 +88,20 @@ CASES = {
         FENCE, "if '\"' + sha256(body).hexdigest() + '\"' != attempt.target_revision:", "if False:"),
     "the fence accepts another item": (FENCE, "if attempt.resource != resource:", "if False:"),
     "the fence accepts a write without its condition": (FENCE, " and conditions == expected", ""),
+    "the fence accepts any request for a run": (
+        FENCE, """                    if (resource or body or environ["REQUEST_METHOD"] != "POST"
+                            or environ.get("HTTP_IF_MATCH") != attempt.before):""", "                    if False:"),
+    "a run ignores the rights in the engine": (
+        ENGINE, '        if "w" not in Access(self._rights, user, user_groups, path).permissions:', "        if False:"),
+    "a run ignores a change in the last moment": (
+        ENGINE, 'if collection.etag != environ.get("HTTP_IF_MATCH"):', "if False:"),
+    "a run stores the same event twice": (ENGINE, "                if item.uid in uids:", "                if False:"),
+    "a run replaces a file that cannot be read": (ENGINE, "            if name not in readable and ", "            if False and "),
+    "a run stores something else than asked": (ENGINE, "        if item.serialize() != text:", "        if False:"),
+    "a failed exchange goes unnoticed": (ENGINE, '            raise RuntimeError("folders cannot', '            print("folders cannot'),
+    "leftovers of a killed server stay": (ENGINE, "            shutil.rmtree(folder, ignore_errors=True)", "            pass"),
+    "the folder of a running restore is cleared": (
+        ENGINE, "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n", ""),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -103,10 +125,14 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             run = subprocess.run(
-                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests/backend",
+                [sys.executable, "-B", "-m", "unittest", "discover", "-f", "-s", "tests/backend",
                  "-p", "test_*_restore.py"], cwd=copy, capture_output=True, text=True)
-        return [line.split()[1] for line in run.stderr.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
+        # Only failed tests count. The engine logs lines that start alike.
+        return re.findall(r"^(?:FAIL|ERROR): (test_\w+) \(", run.stderr, re.M)
 
+    # Without a change nothing may fail, or the check would prove nothing.
+    if failed := check((MODULE, (product / MODULE).read_text())):
+        raise SystemExit(f"already failing: {failed}")
     missed = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         for name, noticed in zip(changes, pool.map(check, changes.values())):

@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The Radicale storage engine with one more operation: a restore in one step.
+
+The restored collection is built in a folder next to the live one. Unchanged
+items are hard links, so only the restored items are written. Then the two
+folders are exchanged with one system call. Another device sees the collection
+as it was or as it became, never something in between, and a crash leaves one
+of the two.
+
+The engine answers 404 for a file that is there but that it cannot read. It
+refuses to write over such a file, and so does this.
+
+Only the write fence can ask for this, with a Plan in the WSGI environment; no
+HTTP header can put one there. Sign-in and rights are the engine's own.
+
+This uses internals of Radicale 3.9.4 and needs its tests run again for every
+other version. It needs Linux and a file system with hard links and exchange.
+"""
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+from http import client
+import os
+from pathlib import Path
+import pickle
+import shutil
+from tempfile import TemporaryDirectory
+
+from radicale import httputils, item as radicale_item, pathutils, storage
+from radicale.app import Application
+from radicale.app.base import Access
+from radicale.app.put import prepare
+
+from .write_fence import PLAN
+
+_PREFIX = ".Radicale.tmp-restore-"
+_AT_FDCWD = -100
+
+
+class DavEngine(Application):
+
+    def do_POST(self, environ, base_prefix, path, user, user_groups, request_info):
+        plan = environ.get(PLAN)
+        if plan is None:
+            return super().do_POST(environ, base_prefix, path, user, user_groups, request_info)
+        if "w" not in Access(self._rights, user, user_groups, path).permissions:
+            return httputils.NOT_ALLOWED
+        with self._storage.acquire_lock("r", user, path=path, request="POST"):
+            collection = self._collection(path)
+        if collection is None:
+            return httputils.CONFLICT
+        items = {}
+        for name, text in plan.steps:
+            items[name] = None if text is None else self._item(path + name, text, collection.tag)
+        live = Path(collection._filesystem_path)
+        _clear_leftovers(live.parent)
+        with TemporaryDirectory(prefix=_PREFIX, dir=live.parent) as folder:
+            in_use = os.open(folder, os.O_RDONLY)
+            try:
+                fcntl.flock(in_use, fcntl.LOCK_EX)
+                staged = Path(folder, "staged")
+                self._stage(staged, path, items)
+                with self._storage.acquire_lock("w", user, path=path, request="POST", actor=user):
+                    collection = self._collection(path)
+                    if collection is None:
+                        return httputils.CONFLICT
+                    # Under the lock nothing changes, so read the items once.
+                    present = tuple(collection.get_all())
+                    collection.get_all = lambda: iter(present)
+                    if collection.etag != environ.get("HTTP_IF_MATCH"):
+                        return httputils.PRECONDITION_FAILED
+                    if not self._fits(collection, items):
+                        return httputils.CONFLICT
+                    self._exchange(live, Path(folder, "collection"), staged, items)
+            finally:
+                os.close(in_use)
+        return client.NO_CONTENT, {}, None, None
+
+    def _collection(self, path):
+        found = next(iter(self._storage.discover(path)), None)
+        return found if isinstance(found, storage.BaseCollection) and found.tag else None
+
+    def _item(self, path, text, tag):
+        """Check one item exactly as the engine does for a single write."""
+        prepared, _, _, _, error = prepare(
+            radicale_item.read_components(text), path, "", False, True,
+            self._max_resource_size, self._max_vevent_rrule_occurrence, tag, False)
+        if error:
+            raise ValueError("item not accepted")
+        item, = prepared
+        if item.serialize() != text:
+            raise ValueError("item would be stored with other contents")
+        return item
+
+    def _cache(self, folder):
+        return Path(self._storage._get_collection_cache_subfolder(str(folder), ".Radicale.cache", "item"))
+
+    def _stage(self, staged, path, items):
+        """Write the restored items, before the lock that others wait for."""
+        staged.mkdir()
+        collection = self._storage._collection_class(self._storage, path, filesystem_path=str(staged))
+        Path(staged, "items").mkdir()
+        Path(staged, "cache").mkdir()
+        written = []
+        for name, item in items.items():
+            if item is None:
+                continue
+            target = staged / "items" / name
+            raw = item.serialize().encode(collection._encoding)
+            target.write_bytes(raw)
+            if self._storage._use_mtime_and_size_for_item_cache:
+                info = target.stat()
+                key = collection._item_cache_mtime_and_size(info.st_size, info.st_mtime_ns)
+            else:
+                key = collection._item_cache_hash(raw)
+            cached = staged / "cache" / name
+            cached.write_bytes(pickle.dumps((key, *collection._item_cache_content(item))))
+            written += target, cached
+
+        def flush(file):
+            with file.open("rb") as f:
+                self._storage._fsync(f)
+        # Together, so that the disk can handle many files in one go.
+        with ThreadPoolExecutor(16) as pool:
+            for _ in pool.map(flush, written):
+                pass
+
+    def _fits(self, collection, items):
+        """No UID twice, and no name that is taken by a file nobody can read."""
+        uids, readable = set(), set()
+        for item in collection.get_all():
+            readable.add(item.href)
+            if item.href not in items:
+                uids.add(item.uid)
+        for name, item in items.items():
+            if name not in readable and os.path.lexists(os.path.join(collection._filesystem_path, name)):
+                return False
+            if item is not None:
+                if item.uid in uids:
+                    return False
+                uids.add(item.uid)
+        return True
+
+    def _exchange(self, live, new, staged, items):
+        cache = self._cache(live)
+        inside = cache.is_relative_to(live)
+
+        def leave_out(folder, names):
+            return items.keys() & set(names) if Path(folder) in (live, cache) else ()
+        # The engine never changes a file in place, so links are safe.
+        shutil.copytree(live, new, symlinks=True, copy_function=os.link, ignore=leave_out)
+        if inside:
+            self._cache(new).mkdir(parents=True, exist_ok=True)
+        for name, item in items.items():
+            if item is not None:
+                os.rename(staged / "items" / name, new / name)
+                if inside:
+                    os.rename(staged / "cache" / name, self._cache(new) / name)
+        for folder, _, _ in os.walk(new):
+            self._storage._sync_directory(folder)
+        # Radicale's own exchange falls back to three renames, which a crash
+        # could interrupt. Here it is one step or none.
+        if not pathutils.renameat2 or pathutils.renameat2(
+                _AT_FDCWD, os.fsencode(new), _AT_FDCWD, os.fsencode(live), pathutils.RENAME_EXCHANGE):
+            raise RuntimeError("folders cannot be exchanged here")
+        self._storage._sync_directory(str(live.parent))
+
+
+def _clear_leftovers(parent):
+    """Remove what a killed server left behind. A running one holds the lock."""
+    for folder in parent.glob(_PREFIX + "*"):
+        try:
+            fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            shutil.rmtree(folder, ignore_errors=True)
+        except BlockingIOError:
+            pass
+        finally:
+            os.close(fd)

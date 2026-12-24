@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Put one synthetic item back to a preserved version, or bring it back.
 
-The only code in this package that writes to a DAV collection. It accepts
-only the trusted in-process fixture transport and one item at a time.
-collection_restore uses it for whole collections. The only thing it can
-remove is an item that DAV itself brought back, to undo that.
+It accepts only the trusted in-process fixture transport and one item at a
+time. collection_restore does whole collections. Nothing here can delete.
 
 Every write goes through write_item, in this order:
 
@@ -30,7 +28,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from . import restore_attempts, write_fence
-from .dav_observation import Observation, _ETAG, _NAME, _scope, capture_observed
+from .dav_observation import Observation, _ETAG, _LIST_REQUEST, _NAME, _scope, capture_observed, parse_listing
 from .observation_history import _validate, record_observation, verify_observation_receipt
 from .observed_restore import ObservedRestorePreview, revalidate_observed_restore
 from .policy_gate import FixturePolicyGate
@@ -156,7 +154,7 @@ def _apply(gate, request, preview, before, recheck, **who):
         return _refused(reason)
     journal = gate._store.journal
     try:
-        current = capture_observed(request, **scope)
+        current = capture_observed(request, journal=journal, **scope)
         already_current = recheck(journal, current)
     except Exception:
         # Includes a changed collection, an altered preview and a missing receipt.
@@ -176,12 +174,9 @@ def _permit(gate, resource, target, *, account, collection, policy_revision, act
     if type(resource) is not str or not _NAME.fullmatch(resource) or resource[-4:] not in _TYPES:
         return "unsupported_resource_type", None
     who = dict(account=account, collection=collection, actor=actor, device=device, now=now)
-    decision = gate.authorize(revision=policy_revision, action=_action(target), **who)
+    decision = gate.authorize(revision=policy_revision, action="write", **who)
     if not decision.allowed:
         return decision.reason, None
-    if target == ABSENT:
-        decision = gate.authorize(revision=policy_revision, action="recover", **who)
-        return (None if decision.allowed else decision.reason), None
     decision, payload = gate.recover_revision(
         policy_revision=policy_revision, resource=resource, resource_revision=target, **who)
     if not decision.allowed:
@@ -194,16 +189,12 @@ def _permit(gate, resource, target, *, account, collection, policy_revision, act
         return "revision_unavailable", None
 
 
-def _action(target):
-    return "delete" if target == ABSENT else "write"
-
-
 def write_item(gate, request, *, account, collection, resource, before, target,
-               safety_receipt_id, policy_revision, actor, device, now, run_id=None):
+               safety_receipt_id, policy_revision, actor, device, now):
     """Bring one item from one known version to another. See the module text.
 
-    before and target are versions or ABSENT. Removing needs the delete
-    permission, everything else the write permission, and both need recover.
+    target is a version, before a version or ABSENT. Needs the write and the
+    recover permission.
     """
     if not isinstance(gate, FixturePolicyGate):
         raise ValueError("invalid fixture restore request")
@@ -229,14 +220,14 @@ def write_item(gate, request, *, account, collection, resource, before, target,
     try:
         attempt = restore_attempts.start(
             journal, resource=resource, before=before, target_revision=target,
-            safety_receipt_id=safety_receipt_id, started_at=now, run_id=run_id, **scope)
+            safety_receipt_id=safety_receipt_id, started_at=now, **scope)
     except restore_attempts.UnsettledAttempt:
         return RestoreResult("refused", "earlier_attempt_unsettled", False, safety_receipt_id)
     except Exception:
         return RestoreResult("refused", "attempt_not_recorded", False, safety_receipt_id)
 
     decision = gate.authorize(revision=policy_revision, actor=actor, device=device,
-                              action=_action(target), now=now, **scope)
+                              action="write", now=now, **scope)
     if not decision.allowed:
         still_open = not _finish(journal, attempt, "not_sent")
         return RestoreResult("refused", decision.reason, False, safety_receipt_id,
@@ -244,11 +235,8 @@ def write_item(gate, request, *, account, collection, resource, before, target,
     headers = {write_fence.HEADER: attempt.attempt_id}
     headers |= {"HTTP_IF_NONE_MATCH": "*"} if before == ABSENT else {"HTTP_IF_MATCH": before}
     try:
-        if target == ABSENT:
-            request("DELETE", path, expected=200, **headers)
-        else:
-            request("PUT", path, text, expected=201 if before == ABSENT else 204,
-                    mime=_TYPES[resource[-4:]], **headers)
+        request("PUT", path, text, expected=201 if before == ABSENT else 204,
+                mime=_TYPES[resource[-4:]], **headers)
     except Exception:
         # Refused, failed or answered with an error after it was applied.
         # _settle tells which; the error text may hold private data.
@@ -277,14 +265,33 @@ def _settle(journal, request, attempt):
         return "unconfirmed", "note_unreadable", True
     if instance is not None and write_fence.is_alive(journal, instance):
         return "unconfirmed", "still_writing", True
-    found, _ = _read(request, _scope(attempt.account, attempt.collection) + attempt.resource)
+    found = _look(request, attempt)
     if found is None:
         return "unconfirmed", "resource_unreadable", True
-    outcome, status, reason = (
-        ("restored", "restored", "verified_by_read") if found == attempt.target_revision else
-        ("not_applied", "not_applied", "resource_unchanged") if found == attempt.before else
-        ("differs", "unconfirmed", "resource_differs"))
+    outcome, status, reason = {
+        "target": ("restored", "restored", "verified_by_read"),
+        "before": ("not_applied", "not_applied", "resource_unchanged"),
+        "other": ("differs", "unconfirmed", "resource_differs")}[found]
     return status, reason, not _finish(journal, attempt, outcome)
+
+
+def _look(request, attempt):
+    """Return "target", "before" or "other" for what is there now, or None."""
+    path = _scope(attempt.account, attempt.collection)
+    steps, rows = ((attempt.resource, attempt.before, attempt.target_revision),), {}
+    if attempt.resource == restore_attempts.RUN:
+        steps = attempt.steps
+        try:
+            _, body = request("PROPFIND", path, _LIST_REQUEST, expected=207, HTTP_DEPTH="1")
+            _, rows = parse_listing(body, path)
+        except Exception:
+            return None
+    seen = set()
+    for name, before, target in steps:
+        # The list is not proof that an item is gone, so ask for that one.
+        found = rows.get(name) or _read(request, path + name)[0]
+        seen.add(found and ("target" if found == target else "before" if found == before else "other"))
+    return None if None in seen else seen.pop() if len(seen) == 1 else "other"
 
 
 def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, now):
@@ -293,9 +300,6 @@ def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, no
     Needs the recover permission. The collection is only read. "unconfirmed"
     with attempt_open=False means that the item now holds something else, such
     as an edit from another device, and that a person should look at it.
-
-    An interrupted run is closed as "stopped" once its items are settled. What
-    it did can then be undone, or the rest restored with a new preview.
     """
     if not isinstance(gate, FixturePolicyGate) or type(attempt) is not restore_attempts.Attempt:
         raise ValueError("invalid fixture attempt")
@@ -309,11 +313,5 @@ def settle_attempt(gate, request, attempt, *, policy_revision, actor, device, no
         journal, account=attempt.account, collection=attempt.collection)
     if attempt not in still_open:
         raise ValueError("fixture attempt is not open")
-    if attempt.resource == restore_attempts.RUN:
-        if any(a.run_id == attempt.attempt_id for a in still_open):
-            return RestoreResult("refused", "earlier_attempt_unsettled", False,
-                                 attempt.safety_receipt_id, attempt.attempt_id, True)
-        return RestoreResult("stopped", "run_interrupted", False, attempt.safety_receipt_id,
-                             attempt.attempt_id, not _finish(journal, attempt, "stopped"))
     status, reason, still_open = _settle(journal, request, attempt)
     return RestoreResult(status, reason, False, attempt.safety_receipt_id, attempt.attempt_id, still_open)

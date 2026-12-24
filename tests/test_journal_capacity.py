@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from services.dav_policy.recovery import RecoveryJournal, Revision
+from services.dav_policy.recovery import RecoveryJournal, Revision, MAX_STORED_BYTES
 from services.dav_policy.encrypted_recovery import FixturePayloadCodec
 from services.dav_policy.conflicts import preserve_conflicts
 from services.dav_policy.decisions import record_decision
@@ -61,5 +61,5 @@ class JournalCapacityTests(unittest.TestCase):
         os.link(self.path,self.path.parent/"alias.sqlite")
         with self.assertRaises(ValueError): j.usage()
     def test_invalid_limit(self):
-        for limit in (0,-1,True,2**30):
+        for limit in (0,-1,True,MAX_STORED_BYTES+1):
             with self.assertRaises(ValueError): self.journal(limit)

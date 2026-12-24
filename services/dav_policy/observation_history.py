@@ -11,7 +11,7 @@ from hashlib import sha256
 
 from .dav_observation import Observation, _scope, _NAME, _ETAG
 from .encrypted_recovery import FixturePayloadCodec
-from .recovery import RecoveryJournal, Revision, MAX_BATCH, MAX_BATCH_BYTES, MAX_PAYLOAD
+from .recovery import RecoveryJournal, Revision, MAX_COLLECTION_BYTES, MAX_ITEMS, MAX_PAYLOAD
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,8 @@ def preserve_observed(journal: RecoveryJournal, observation: Observation, *,
     """
     result = _validate(journal, observation, account, collection)
     if observation.revisions:
-        journal.record(account, collection, observation.revisions)
+        journal._record(account, collection, observation.revisions,
+                        max_items=MAX_ITEMS, max_bytes=MAX_COLLECTION_BYTES)
     return result
 
 
@@ -44,7 +45,7 @@ def _validate(journal, observation, account, collection):
             or type(observation.generation) is not str
             or not _ETAG.fullmatch(observation.generation)
             or type(observation.revisions) is not tuple
-            or len(observation.revisions) > MAX_BATCH):
+            or len(observation.revisions) > MAX_ITEMS):
         raise ValueError("invalid fixture observation")
     seen = set()
     total = 0
@@ -61,7 +62,7 @@ def _validate(journal, observation, account, collection):
             raise ValueError("invalid observed revision")
         seen.add(revision.resource)
         total += len(revision.payload)
-        if total > MAX_BATCH_BYTES:
+        if total > MAX_COLLECTION_BYTES:
             raise ValueError("observed revision batch exceeds bounds")
     return PreservationResult(len(seen), total)
 
@@ -82,7 +83,8 @@ def record_observation(journal, observation, *, account, collection):
     payload = _receipt(observation, result)
     receipt_id = sha256(payload).hexdigest()
     journal._record(account, collection, observation.revisions,
-                    observation_receipt=(receipt_id, payload))
+                    observation_receipt=(receipt_id, payload),
+                    max_items=MAX_ITEMS, max_bytes=MAX_COLLECTION_BYTES)
     return receipt_id
 
 
@@ -104,7 +106,7 @@ def verify_observation_receipt(journal, *, account, collection, receipt_id):
         try:
             doc = json.loads(raw)
             rows = doc["resources"]
-            if type(rows) is not list or len(rows) > MAX_BATCH:
+            if type(rows) is not list or len(rows) > MAX_ITEMS:
                 raise ValueError("invalid fixture receipt")
             revisions = []
             total = 0
@@ -115,7 +117,7 @@ def verify_observation_receipt(journal, *, account, collection, receipt_id):
                     raise ValueError("invalid fixture receipt")
                 data = journal._recover_in(db, account, collection, name, version)
                 total += len(data)
-                if len(data) > MAX_PAYLOAD or total > MAX_BATCH_BYTES:
+                if len(data) > MAX_PAYLOAD or total > MAX_COLLECTION_BYTES:
                     raise ValueError("invalid fixture receipt")
                 revisions.append(Revision(name, version, data))
             observation = Observation(account, collection, doc["generation"], tuple(revisions))
