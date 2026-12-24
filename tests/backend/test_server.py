@@ -105,6 +105,23 @@ class ServerTests(unittest.TestCase):
         self.assertIn("/anna/", self.send("PROPFIND", "/", ask, expected=207, Depth="0"))
         self.assertIn(HOME, self.send("PROPFIND", "/anna/", expected=207, Depth="1"))
 
+    def test_the_address_is_that_of_the_web_server_in_front(self):
+        self.start()
+        self.admin("add", "calendar", "anna/other", "Other")
+        self.admin("allow", "anna", "anna/other", "full")
+        self.send("PUT", HOME + "a.ics", EVENT.format("a", "x"), expected=201)
+        there = "https://{}/anna/other/a.ics"
+        self.send("MOVE", HOME + "a.ics", expected=502, Host="dav.test", Destination=there.format("other.test"))
+        self.send("MOVE", HOME + "a.ics", expected=201, Host="dav.test", Destination=there.format("dav.test"))
+        profile = self.send("GET", "/.mobileconfig", expected=200, Host="dav.test")
+        self.assertNotIn("<false/>", profile)
+        self.assertEqual(profile.count("UseSSL</key>"), profile.count("<true/>"))
+        self.assertGreater(profile.count("UseSSL</key>"), 0)
+        self.assertNotIn(self.device["password"], profile)
+        self.send("GET", "/.well-known/caldav", expected=301, X_Script_Name="/other",
+                  X_Forwarded_Host="other.test", X_Forwarded_Proto="http")
+        self.assertEqual(self.headers["Location"], "/")
+
     def test_changes_by_the_administrator_count_at_once(self):
         self.start()
         self.send("GET", HOME, expected=200)

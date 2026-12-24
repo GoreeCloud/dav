@@ -163,6 +163,9 @@ CASES = {
     "others can read the key file": (SERVER, " or info.st_mode & 0o077 or", " or"),
     "a setting with a typing mistake is ignored": (
         SERVER, '            raise BadSettings(f"unknown setting: {where}{name}")', "            pass"),
+    "an item cannot be moved behind HTTPS": (SERVER, '        environ["SERVER_PORT"] = "443"\n', ""),
+    "a profile asks for no encryption": (SERVER, '        environ["HTTP_X_FORWARDED_PROTO"] = "https"\n', ""),
+    "a client chooses the address in answers": (SERVER, '        environ.pop("HTTP_X_SCRIPT_NAME", None)\n', ""),
     "names of people are in the log": (
         SERVER, 'record.getMessage() if ours else f"{record.module}, line {record.lineno}"', "record.getMessage()"),
     "an item too large for the history is accepted": (

@@ -1,0 +1,16 @@
+{
+	admin off
+	# These would write addresses, and so the names of people and calendars.
+	log default {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+}
+
+# DAV_NAME is the address of the server, such as dav.example.com
+{$DAV_NAME} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 4MiB
+	}
+	reverse_proxy unix//run/goreecloud-dav/dav.sock
+}
