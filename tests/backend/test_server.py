@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The server as a program of its own, with real connections on this computer."""
 from base64 import b64encode
+from contextlib import closing
 import http.client
 import json
 import os
@@ -15,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from services.dav_policy.server import BadSettings, address, read_settings  # noqa: E402
+from services.dav_policy.server import BadSettings, Site, address, read_settings  # noqa: E402
 
 EVENT = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic fixture//EN\r\nBEGIN:VEVENT\r\nUID:{0}\r\n"
          "DTSTAMP:20261215T000000Z\r\nDTSTART:20270115T100000Z\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
@@ -122,6 +123,24 @@ class ServerTests(unittest.TestCase):
                   X_Forwarded_Host="other.test", X_Forwarded_Proto="http")
         self.assertEqual(self.headers["Location"], "/")
 
+    def test_the_old_version_of_a_change_is_kept_and_ends(self):
+        server = self.start()
+        self.send("PUT", HOME + "a.ics", EVENT.format("a", "Dentist"), expected=201)
+        self.send("PUT", HOME + "a.ics", EVENT.format("a", "School"), expected=204)
+        self.send("DELETE", HOME + "a.ics", expected=200)
+        # Killed, not stopped: what was kept is on the disk.
+        server.kill()
+        server.wait()
+        changes = self.admin("changes", "anna/home")
+        self.assertEqual([(c["item"], c["what"]) for c in changes], [("a.ics", "deleted"), ("a.ics", "changed"), ("a.ics", "new")])
+        site = Site(read_settings(self.settings))
+        for change, title in zip(changes, (b"School", b"Dentist")):
+            self.assertIn(title, site.journal.recover("anna", "home", "a.ics", change["old_version"]))
+        with closing(site.journal._connect()) as db, db:
+            db.execute("UPDATE kept_versions SET at=at-?", (366 * 86400,))
+        self.start()
+        self.assertEqual(self.admin("changes", "anna/home"), [])
+
     def test_changes_by_the_administrator_count_at_once(self):
         self.start()
         self.send("GET", HOME, expected=200)
@@ -225,7 +244,9 @@ class ServerTests(unittest.TestCase):
                 address(listen)
         self.assertEqual(address("[::1]:80"), {"listen": "[::1]:80"})
         for more in ("debug = true\n", "[identity]\nissuer = 'x'\n",
-                     "[identity]\nissuer = 'x'\nclient_key_file = '/x'\napps = []\n", "identity = 5\n", "x"):
+                     "[identity]\nissuer = 'x'\nclient_key_file = '/x'\napps = []\n", "identity = 5\n","x",
+                     "history = 5\n", "[history]\ndays = 0\n", "[history]\ndays = 4000\n", "[history]\ndays = true\n",
+                     "[history]\nyears = 1\n"):
             self.write(more)
             with self.assertRaises(BadSettings, msg=more):
                 read_settings(self.settings)

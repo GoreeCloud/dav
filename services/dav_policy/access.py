@@ -19,6 +19,8 @@ from radicale import config
 from radicale.auth import BaseAuth
 from radicale.rights import BaseRights
 
+from .kept_versions import storage_with
+
 # The sign-in and the permission check of a request run in the same thread.
 # Every request that gets past the sign-in has set this itself.
 _CALLER = ContextVar("dav_caller", default=None)
@@ -74,13 +76,13 @@ class PolicyRights(BaseRights):
         return "r" * ("read" in allowed) + "w" * ("write" in allowed)
 
 
-def configuration(folder, keys, gate, *, clock=_now):
+def configuration(folder, keys, gate, history, *, clock=_now):
     """Settings for DavEngine with everything closed that DAV does not need."""
     settings = config.load([])
     settings.update({
         "auth": {"type": lambda c: KeyAuth(c, keys, clock)},
         "rights": {"type": lambda c: PolicyRights(c, gate, clock),
                    "permit_delete_collection": "False", "permit_overwrite_collection": "False"},
-        "storage": {"filesystem_folder": str(folder), "filesystem_fsync": "True"},
+        "storage": {"type": storage_with(history), "filesystem_folder": str(folder), "filesystem_fsync": "True"},
         "web": {"type": "none"}}, "GoreeCloud DAV", privileged=True)
     return settings

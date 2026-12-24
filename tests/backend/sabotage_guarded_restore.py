@@ -26,10 +26,11 @@ SERVER = "services/dav_policy/server.py"
 ADMIN = "services/dav_policy/admin.py"
 COPY = "services/dav_policy/snapshot_copy.py"
 GATE = "services/dav_policy/policy_gate.py"
+KEPT = "services/dav_policy/kept_versions.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
-         API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"],
+         API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions"],
          COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
@@ -170,6 +171,25 @@ CASES = {
         SERVER, 'record.getMessage() if ours else f"{record.module}, line {record.lineno}"', "record.getMessage()"),
     "an item too large for the history is accepted": (
         SERVER, '{"server": {"max_resource_size": str(MAX_PAYLOAD)}}', '{"server": {"max_resource_size": "9000000"}}'),
+    "a changed item is not kept": (KEPT, '                history.keep([(self.path, href, old, "new" if old is None else "changed")])', "                pass"),
+    "a deleted item is not kept": (KEPT, '                history.keep([(self.path, href, old, "deleted")])', "                pass"),
+    "an item is kept only after the change": (
+        KEPT, """                history.keep([(self.path, href, old, "deleted")])
+            super().delete(href)
+""", """                super().delete(href)
+                history.keep([(self.path, href, old, "deleted")])
+"""),
+    "a moved item is not kept": (KEPT, 'history.keep([(item.collection.path, item.href, item, "deleted"),\n', "history.keep([\n"),
+    "an item that a move replaces is not kept": (KEPT, 'to_href, target, "new" if', 'to_href, None, "new" if'),
+    "a change happens although nothing was kept": (KEPT, "            raise NotKept(type(problem).__name__) from None", "            pass"),
+    "old versions never end": (KEPT, "(now - self._days * DAY,)", "(-1,)"),
+    "recent versions make room": (KEPT, "(now - RECENT,)", "(now + DAY,)"),
+    "the history grows without a limit": (KEPT, "if (rows < MAX_ROWS and used + size <= MAX_BYTES", "if (True"),
+    "a whole collection can go without a trace": (KEPT, """            if href is None:
+                raise NotKept("whole collections are not deleted")
+""", ""),
+    "a restore leaves no trace of what it replaces": (ENGINE, 'if history := getattr(self._storage, "kept_versions", None):', "if history := None:"),
+    "a full history ends as a server error": (ENGINE, "        except NotKept as problem:", "        except ZeroDivisionError as problem:"),
     "a copy of the data carries its key": (ADMIN, "    if data.resolve() in key.resolve().parents:", "    if False:"),
     "preparing replaces a key": (ADMIN, "os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", "os.O_CREAT | os.O_NOFOLLOW"),
     "a copy does not wait for a change": (COPY, '        with site.engine._storage.acquire_lock("r"):', "        if True:"),
@@ -205,7 +225,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             files.sort(key=lambda file: file.stem.removeprefix("test_") not in FIRST.get(module, ()))
             run = subprocess.run([sys.executable, "-B", "-m", "unittest", "-f", *(str(f.relative_to(copy)) for f in files)],

@@ -24,6 +24,7 @@ spec.loader.exec_module(base)
 from services.dav_policy.access import configuration  # noqa: E402 (path set by base)
 from services.dav_policy.device_api import PATH, DeviceApi, People  # noqa: E402
 from services.dav_policy.device_keys import DeviceKeys  # noqa: E402
+from services.dav_policy.kept_versions import KeptVersions  # noqa: E402
 from services.dav_policy.identity_tokens import ClientKey, IdentityVerifier  # noqa: E402
 from services.dav_policy.privacy import PERSON  # noqa: E402
 
@@ -45,7 +46,8 @@ class DeviceApiTests(unittest.TestCase):
             self.root / "journal.sqlite", codec=base.FixturePayloadCodec(base.AESGCM.generate_key(bit_length=256)))
         store = base.FamilyPolicyStore(self.journal)
         self.keys, self.people = DeviceKeys(self.journal), People(self.journal)
-        settings = configuration(self.root / "store", self.keys, base.FixturePolicyGate(store), clock=lambda: self.now)
+        settings = configuration(self.root / "store", self.keys, base.FixturePolicyGate(store),
+                                 KeptVersions(self.journal, days=365, clock=lambda: self.now), clock=lambda: self.now)
         settings.update({"auth": {"delay": "0"}}, "test")
         engine = base.DavEngine(settings)
         fence = base.WriteFence(engine, self.journal)

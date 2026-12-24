@@ -18,7 +18,9 @@ other version. It needs Linux and a file system with hard links and exchange.
 """
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+from functools import wraps
 from http import client
+import logging
 import os
 from pathlib import Path
 import pickle
@@ -32,13 +34,27 @@ from radicale.app.put import prepare
 
 from .access import PolicyRights
 from .dav_observation import _scope
+from .kept_versions import NotKept
 from .write_fence import PLAN
 
 _PREFIX = ".Radicale.tmp-restore-"
 _AT_FDCWD = -100
 
 
+def _only_when_kept(change):
+    """Without its old version in the history a change does not happen."""
+    @wraps(change)
+    def call(*arguments):
+        try:
+            return change(*arguments)
+        except NotKept as problem:
+            logging.getLogger("goreecloud.dav").error("a change was refused, its old version cannot be kept: %s", problem)
+            return httputils.INSUFFICIENT_STORAGE
+    return call
+
+
 class DavEngine(Application):
+    do_PUT = _only_when_kept(Application.do_PUT)
 
     def create_collection(self, account, collection, tag, name):
         """For an administrator on this computer. No request leads here."""
@@ -53,17 +69,20 @@ class DavEngine(Application):
         """True when family permissions apply and do not include all of these."""
         return isinstance(self._rights, PolicyRights) and not set(actions) <= self._rights.actions(user, path)
 
+    @_only_when_kept
     def do_DELETE(self, environ, base_prefix, path, user, user_groups, request_info):
         if self._missing(user, path, "delete"):
             return httputils.NOT_ALLOWED
         return super().do_DELETE(environ, base_prefix, path, user, user_groups, request_info)
 
+    @_only_when_kept
     def do_MOVE(self, environ, base_prefix, path, user, user_groups, request_info):
         # The item disappears from its old place.
         if self._missing(user, path, "delete"):
             return httputils.NOT_ALLOWED
         return super().do_MOVE(environ, base_prefix, path, user, user_groups, request_info)
 
+    @_only_when_kept
     def do_POST(self, environ, base_prefix, path, user, user_groups, request_info):
         plan = environ.get(PLAN)
         if plan is None:
@@ -99,6 +118,10 @@ class DavEngine(Application):
                         return httputils.PRECONDITION_FAILED
                     if not self._fits(collection, items):
                         return httputils.CONFLICT
+                    if history := getattr(self._storage, "kept_versions", None):
+                        old = {item.href: item for item in present}
+                        history.keep([(path, name, old.get(name), "deleted" if item is None else
+                                       "changed" if name in old else "new") for name, item in items.items()])
                     self._exchange(live, Path(folder, "collection"), staged, items)
             finally:
                 os.close(in_use)

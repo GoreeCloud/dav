@@ -4,6 +4,8 @@ There is no release yet.
 
 ## December 24, 2026
 
+- **The server keeps the old version of every change** before it changes, moves or deletes an item, encrypted and also when it is killed. If that is not possible, the change is refused. Old versions end after 365 days, or as many as the settings say.
+- The administrator can list the latest changes of a calendar, without contents.
 - A whole calendar or address book can go back to an earlier state. A preview lists every change first, and the whole restore can be undone.
 - The development container now holds the whole DAV server instead of only the engine. Without settings it does not start.
 - **HTTPS in front is tested.** An independent calendar app syncs two devices through Caddy. This found two mistakes, both fixed: an item could not be moved to another calendar at an ordinary HTTPS address, and the engine's profile for Apple devices asked for a connection without encryption.
@@ -37,4 +39,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.12. Last edited: 2026-12-24T20:16:04Z.
+Internal document revision: rev.13. Last edited: 2026-12-24T23:13:12Z.
