@@ -25,7 +25,8 @@ CASES = {
     "failure to keep the current version ignored": (
         '        return _refused("current_version_not_preserved")', "        safety = None"),
     "answer trusted instead of a read": (
-        "    found = _state(request, path)\n", "    found = preview.target_revision\n"),
+        "    found = _state(request, _scope(attempt.account, attempt.collection) + attempt.resource)\n",
+        "    found = attempt.target_revision\n"),
     "already current is written anyway": ("    if already_current:", "    if False:"),
     "other file types allowed": (
         '    if mime is None:\n        return _refused("unsupported_resource_type")\n', ""),
@@ -46,16 +47,22 @@ CASES = {
 
 
 def main():
-    missed = 0
+    changes, lost = {}, []
     for name, (*module, old, new) in CASES.items():
         module = module[0] if module else MODULE
         source = (product / module).read_text()
         if source.count(old) != 1:
-            raise SystemExit(f"cannot place: {name}")
+            lost.append(name)
+        changes[name] = module, source.replace(old, new)
+    if lost:
+        # The code moved. Update CASES; never drop a case to get past this.
+        raise SystemExit(f"cannot place: {lost}")
+    missed = 0
+    for name, (module, broken) in changes.items():
         with tempfile.TemporaryDirectory() as folder:
             copy = pathlib.Path(folder) / "product"
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
-            (copy / module).write_text(source.replace(old, new))
+            (copy / module).write_text(broken)
             run = subprocess.run(
                 [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests/backend",
                  "-p", "test_*ed_restore.py"], cwd=copy, capture_output=True, text=True)
