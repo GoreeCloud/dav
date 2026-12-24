@@ -1,6 +1,6 @@
 # Implemented features
 
-Everything below is a tested building block that works on made-up data. None of it runs as a service, and signing in with GoreeCloud Identity does not exist yet. Python 3.12 on 64-bit Linux only.
+Everything below is a tested building block that works on made-up data. None of it runs as a service, and signing in with GoreeCloud Identity is tested only with a made-up one. Python 3.12 on 64-bit Linux only.
 
 | Feature | What it does | Main limits |
 | --- | --- | --- |
@@ -13,13 +13,14 @@ Everything below is a tested building block that works on made-up data. None of 
 | Write fence | Stands in front of the storage engine. A restore's write passes once, unchanged, and only while its note is open. A closed note is therefore final, also when the connection was lost and the write is still on its way. A note cannot be closed while the server is still writing | Client and server must use the same journal file on one computer |
 | Mass-deletion guard | Stops a sync preview that would delete more than allowed | Preview only |
 | Conflict records | Keeps every version when two devices change the same item. A person's decision is recorded | Decisions are not applied yet |
-| Family permissions | Per person, device and action, with an end date. Withdrawing one works even when storage is full. The engine checks them for every request: a device sees only the calendars that it may read, and deleting or moving an item needs its own permission | A whole calendar can only be made by an administrator. Calendars of someone else are reached by their address, not listed |
-| Device passwords | Calendar apps can only send a name and a password. Each device gets a random one of its own, shown once and stored only as a checksum. It ends on its date and can be withdrawn alone | Nobody can create one through a page or an app yet. That needs GoreeCloud Identity |
+| Family permissions | Given to a person for each calendar, with an end date. A device never has more than its person, and can be given less. Withdrawing works even when storage is full. The engine checks for every request: a device sees only the calendars that it may read, and deleting or moving an item needs its own permission | A whole calendar can only be made by an administrator. Calendars of someone else are reached by their address, not listed |
+| Device passwords | Calendar apps can only send a name and a password. Each device gets a random one of its own, shown once and stored only as a checksum. It either only reads or does everything that its person may do. It ends on its date and can be withdrawn alone | At most 20 devices for each person and 366 days |
+| Managing one's devices | Over HTTP and JSON, after a sign-in with GoreeCloud Identity that Identity confirms each time. Creating one needs a sign-in within five minutes, withdrawing does not. A person must first be linked to an account by an administrator. Calendars keep working while Identity is down | No page or app uses it yet. Not tried with the real Identity |
 | Export | Writes a collection to a checkable ZIP file | Not encrypted. No import |
 | Diagnostics | Counts and states without names or contents | Reads test files only |
 | Development container | Runs the engine without root and lets nobody in by default | Holds the engine only. Not published |
 
-**How it is tested.** 219 tests cover our own rules, and 151 use the real engine. A separate check removes 61 safeguards of restore and access one at a time and makes sure that a test notices each one. It all runs on every change.
+**How it is tested.** BASE tests cover our own rules, and BACK use the real engine. A separate check removes 78 safeguards of restore, access and sign-in one at a time and makes sure that a test notices each one. It all runs on every change.
 
 **Power cuts.** A test records every write to a small ext4 disk during three restores. It then rebuilds the disk as after a power cut, at about 300 moments, also with writes that were lost or only partly done. Each time DAV must start, show the collection as it was or as it became, and settle the open note correctly. The first full run, on December 24, 2026, found no problem in 318 cuts. The same test without disk flushes must fail, and it does: 46 and 168 problems. It does not cover other file systems, or a disk that says that data is stored when it is not.
 
@@ -30,4 +31,4 @@ The reviews are by the author, not independent.
 **Known gaps in restore.** The one-step restore uses internals of Radicale 3.9.4, so every engine update needs its tests again. It needs Linux and a file system that can exchange folders; elsewhere it refuses and changes nothing. A permission withdrawn in the instant between the last check and the write does not stop that one write. Late writes were tested with a paused, a repeated and a killed request inside the test setup, not yet over a real network.
 
 ---
-Internal document revision: rev.7. Last edited: 2026-12-24T18:39:44Z.
+Internal document revision: rev.8. Last edited: 2026-12-24T19:12:49Z.

@@ -9,9 +9,9 @@ The password has 256 random bits. That is why one SHA-256 is enough to store
 it: it cannot be guessed, unlike a password that a person chose. The stored
 row is encrypted as well and bound to its key ID.
 
-This says who is calling. What that device may do is decided by the family
-permissions, for every request. Who may create a key is not decided here;
-that needs a sign-in with GoreeCloud Identity, which does not exist yet.
+This says who is calling and sets the most that the device may do: only read,
+or everything. The family permissions of its person decide the rest, for
+every request. Who may create a key is decided in device_api.
 """
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -25,6 +25,8 @@ from .encrypted_recovery import FixturePayloadCodec
 from .recovery import RecoveryJournal
 
 MAX_KEYS = 4096
+READ = frozenset({"read"})
+FULL = frozenset({"read", "write", "delete", "recover"})
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _PASSWORD = re.compile(r"dav-([0-9a-f]{16})-([A-Za-z0-9_-]{43})")
 
@@ -34,6 +36,7 @@ class DeviceKey:
     key_id: str
     actor: str
     device: str
+    actions: tuple[str, ...]
     created_at: int
     expires_at: int
     revoked_at: int | None = None
@@ -48,14 +51,16 @@ class DeviceKeys:
             raise ValueError("encrypted fixture journal required")
         self._journal = journal
 
-    def issue(self, *, actor, device, now, expires_at):
+    def issue(self, *, actor, device, actions, now, expires_at):
         """Return the new key and its password. The password is not stored."""
         for name in (actor, device):
             if type(name) is not str or not _NAME.fullmatch(name):
                 raise ValueError("invalid name")
         if type(now) is not int or type(expires_at) is not int or not 0 <= now < expires_at:
             raise ValueError("invalid time")
-        key = DeviceKey(secrets.token_hex(8), actor, device, now, expires_at)
+        if type(actions) is not frozenset or actions not in (READ, FULL):
+            raise ValueError("invalid actions")
+        key = DeviceKey(secrets.token_hex(8), actor, device, tuple(sorted(actions)), now, expires_at)
         secret = secrets.token_urlsafe(32)
         with closing(self._journal._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -104,11 +109,12 @@ class DeviceKeys:
         return [self._open(row) for row in db.execute("SELECT key_id,payload,digest FROM device_keys ORDER BY key_id")]
 
     def _seal(self, key, checksum):
-        raw = json.dumps([key.actor, key.device, key.created_at, key.expires_at, key.revoked_at, checksum],
+        raw = json.dumps([key.actor, key.device, key.actions, key.created_at, key.expires_at, key.revoked_at, checksum],
                          separators=(",", ":")).encode("ascii")
         return self._journal.codec.seal(("device-key", key.key_id), raw)
 
     def _open(self, row):
         key_id, stored, digest = row
-        *fields, checksum = json.loads(self._journal._decode(("device-key", key_id), stored, digest))
-        return DeviceKey(key_id, *fields), checksum
+        actor, device, actions, *times, checksum = json.loads(
+            self._journal._decode(("device-key", key_id), stored, digest))
+        return DeviceKey(key_id, actor, device, tuple(actions), *times), checksum

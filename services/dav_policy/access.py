@@ -40,7 +40,7 @@ class KeyAuth(BaseAuth):
         key = self._keys.verify(login, password, now=self._clock())
         if key is None:
             return ""
-        _CALLER.set((key.actor, key.device))
+        _CALLER.set((key.actor, key.device, key.actions))
         return key.actor
 
 
@@ -55,7 +55,7 @@ class PolicyRights(BaseRights):
         if not user or caller is None or caller[0] != user or len(parts) < 2:
             return frozenset()
         return self._gate.allowed(account=parts[0], collection=parts[1], actor=user,
-                                  device=caller[1], now=self._clock())
+                                  device=caller[1], limit=caller[2], now=self._clock())
 
     def authorization(self, user, user_groups, path):
         caller, path = _CALLER.get(), path.strip("/")

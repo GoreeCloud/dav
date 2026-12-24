@@ -20,6 +20,8 @@ FENCE = "services/dav_policy/write_fence.py"
 ENGINE = "services/dav_policy/engine.py"
 ACCESS = "services/dav_policy/access.py"
 KEYS = "services/dav_policy/device_keys.py"
+TOKENS = "services/dav_policy/identity_tokens.py"
+API = "services/dav_policy/device_api.py"
 GATE = "services/dav_policy/policy_gate.py"
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
@@ -123,10 +125,30 @@ CASES = {
     "a wrong secret is accepted": (KEYS, "if right and key", "if key"),
     "an expired or withdrawn key still works": (KEYS, " and key.usable(now) else None", " else None"),
     "a withdrawn key still works": (KEYS, "self.revoked_at is None and ", ""),
+    "a device has more than its key allows": (GATE, "for action in limit if all(", "for action in policy.grants[0].actions if all("),
+    "a device has more than its person": (GATE, "            names = [PERSON] + [device]", "            names = [PERSON][:0] + [device]"),
+    "a device keeps what was withdrawn from it": (GATE, "            names = [PERSON] + [device] * any(", "            names = [PERSON] + [device] * 0 * any("),
     "a half-done withdrawal of a permission is ignored": (
         GATE, """            policy = self._store.current(account, collection, require_clear=True)
-            return frozenset""", """            policy = self._store.current(account, collection)
-            return frozenset"""),
+            names""", """            policy = self._store.current(account, collection)
+            names"""),
+    "a withdrawn sign-in still works": (TOKENS, '        if live.get("active") is not True:', "        if False:"),
+    "the online answer may be about another sign-in": (TOKENS, "        if any(live.get(name) != claims[name] for", "        if any(False for"),
+    "the online answer may lack the permission": (TOKENS, '        if scope not in str(live.get("scope", "")).split(" "):', "        if False:"),
+    "a sign-in for another service works": (
+        TOKENS, "        if audience != self._audience and audience != [self._audience]:", "        if False:"),
+    "a token of a stranger causes requests": (TOKENS, '        if early.get("iss") != self._issuer:', "        if False:"),
+    "an expired sign-in works": (
+        TOKENS, "        if now >= expires + TOLERANCE or now - issued > MAX_LIFETIME + TOLERANCE:", "        if False:"),
+    "an unknown app works": (TOKENS, '        if claims["client_id"] not in self._clients:', "        if False:"),
+    "tokens may go to another address": (TOKENS, '(at.scheme, at.netloc) != ("https", self._at.netloc)', "False"),
+    "weak keys are accepted": (TOKENS, " and key.key_size >= 2048", ""),
+    "certificates need not be checked": (
+        TOKENS, "        if self._context.verify_mode != ssl.CERT_REQUIRED or not self._context.check_hostname:", "        if False:"),
+    "a sign-in alone opens an account": (API, "        if actor is None:", "        if False:"),
+    "a person sees the devices of everyone": (API, "for key in self._keys.list() if key.actor == actor]", "for key in self._keys.list()]"),
+    "an old sign-in makes a new password": (API, "        if not 0 <= now - person.signed_in_at <= FRESH:", "        if False:"),
+    "two people share an account": (API, "if person in rows or actor in (", "if person in rows or actor in () and ("),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -151,7 +173,8 @@ def main():
             (copy / module).write_text(broken)
             run = subprocess.run(
                 [sys.executable, "-B", "-m", "unittest", "-f", "tests/test_device_keys.py",
-                 "tests/backend/test_device_access.py",
+                 "tests/test_identity_tokens.py", "tests/backend/test_device_access.py",
+                 "tests/backend/test_device_api.py",
                  *(f"tests/backend/{p.name}" for p in sorted((copy / "tests/backend").glob("test_*_restore.py")))],
                 cwd=copy, capture_output=True, text=True)
         # Only failed tests count. The engine logs lines that start alike.
