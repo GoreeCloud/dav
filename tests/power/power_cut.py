@@ -3,9 +3,10 @@
 
 A small ext4 disk sits on dm-log-writes, which records every write and every
 flush. Three restores run on it. Then the disk is rebuilt as it would be after
-a power cut: everything up to one flush, and from the writes after it either
-none, all or a random part, in pieces of 4 KiB. On each such disk DAV starts
-again and must find:
+a power cut. Everything before the last flush is there, and so is every write
+that asked to be on the disk before it is answered (FUA). From the other
+writes since that flush either none, all or a random part is there, in pieces
+of 4 KiB. On each such disk DAV starts again and must find:
 
  - the collection exactly as before or as after the restore;
  - after a restore that was reported as done, only the "after";
@@ -56,7 +57,7 @@ WHO = dict(actor="parent", device="phone", now=10)
 KEY = b"\x07" * 32
 ITEMS = 12
 DISK = 64 * 2**20
-FLUSH, DISCARD, MARK = 1, 4, 8
+FLUSH, FUA, DISCARD, MARK = 1, 2, 4, 8
 
 
 class Violation(Exception):
@@ -178,10 +179,6 @@ def check(folder, receipt, policy, states, begun, done):
         # How many restores are visible: all reported ones, and perhaps the next.
         visible = next((i for i in range(done, begun + 1) if states[i] == now), None)
         if visible is None:
-            print("  states that match:", [i for i, s in enumerate(states) if s == now],
-                  "notes:", site.journal.usage()["restore_attempt_count"], "items:", len(now),
-                  "differs from expected in:", sorted(k for k in now.keys() | states[done].keys()
-                                                      if now.get(k) != states[done].get(k)))
             raise Violation("a restore that was reported as done is gone" if now in states[:done]
                             else "the collection is neither the old nor the new one")
         noted = site.journal.usage()["restore_attempt_count"]
@@ -235,9 +232,26 @@ def write(disk, entries):
                 f.write(data)
 
 
-def pieces(entries):
-    return [(flags, offset + i, data[i:i + 4096]) for flags, offset, data in entries
-            if not flags & (MARK | DISCARD) for i in range(0, len(data), 4096)]
+def cuts_between(entries, chance, parts):
+    """What may be on the disk when the power fails before the next flush.
+
+    The log lists FUA writes and marks when they are complete, and all other
+    writes only at the next flush. Such a write may have been sent after any
+    of the FUA writes here, so it is only used together with all of them.
+    """
+    certain = [e for e in entries if e[0] & (FUA | MARK)]
+    for count in range(len(certain) + 1):
+        yield certain[:count]
+    loose = sum(1 for e in entries if not e[0] & (FUA | MARK))
+    for share in [1.0] * bool(loose) + [chance.random() for _ in range(parts if loose else 0)]:
+        chosen = []
+        for flags, offset, data in entries:
+            if flags & (FUA | MARK | DISCARD):
+                chosen.append((flags, offset, data))
+            else:
+                chosen += [(flags, offset + i, data[i:i + 4096]) for i in range(0, len(data), 4096)
+                           if chance.random() < share]
+        yield chosen
 
 
 def progress(entries, begun, done):
@@ -308,18 +322,10 @@ def main():
             write(disk, entries[position:end + 1])
             begun, done = progress(entries[position:end + 1], begun, done)
             position = end + 1
-            # The power fails somewhere before the next flush. Any part of
-            # these writes may be on the disk, even when a restore was already
-            # reported as done, so everything it needs must be flushed by now.
-            later = entries[position:following]
-            begun_now, done_now = progress(later, begun, done)
-            if not begun_now:
-                continue
-            parts = [[], later]
-            for _ in range(options.parts):
-                share = chance.random()
-                parts.append([p for p in pieces(later) if chance.random() < share])
-            for kind, part in enumerate(parts):
+            for part in cuts_between(entries[position:following], chance, options.parts):
+                begun_now, done_now = progress(part, begun, done)
+                if not begun_now:
+                    continue
                 cuts += 1
                 run("cp", "--sparse=always", str(disk), str(cut))
                 write(cut, part)
@@ -328,8 +334,6 @@ def main():
                         found[(begun_now, *check(at, receipt, policy, states, begun_now, done_now))] += 1
                 except Violation as problem:
                     problems[str(problem)] += 1
-                    print(f"  cut after flush entry {end} of {len(entries)}, with {'none all'.split()[kind] if kind < 2 else 'some'}"
-                          f" of {len(later)} later writes, restores begun {begun_now} done {done_now}: {problem}", flush=True)
                 except Exception as problem:
                     problems[f"DAV does not start or work: {type(problem).__name__}: {problem}"] += 1
     print(f"{cuts} power cuts between {len(ends)} flushes, {sum(problems.values())} problems")
