@@ -4,7 +4,8 @@ None of this exists yet. The order can change.
 
 | Feature | Accepted when |
 | --- | --- |
-| Sign-in with the real Identity | The same tests pass against the engine of GoreeCloud Identity, and DAV is registered there |
+| Every change is kept | Before the server changes or deletes an item, the old version is in the encrypted history, also after a crash. When it cannot be saved, the change is refused. Old versions end after a set time |
+| Registration at GoreeCloud Identity | DAV is registered at the live Identity. The sign-in already passes its tests with the engine of Identity in a test setup |
 | Management API and command line | Everything a person can do in the interface also works from scripts |
 | Settings for AI | A place to connect a GoreeCloud AI server or an OpenRouter key, off by default. DAV has no AI feature, and says so there |
 | DAV Admin | A web interface for collections, devices, permissions, history and backups, usable by keyboard and screen reader |
@@ -16,4 +17,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.9. Last edited: 2026-12-24T20:01:16Z.
+Internal document revision: rev.10. Last edited: 2026-12-24T20:24:50Z.
