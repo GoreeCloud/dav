@@ -150,6 +150,14 @@ class DeletedRestoreTests(unittest.TestCase):
             self.assertNoWrite(self.apply(preview))
         self.assertStillDeleted()
 
+    def test_nothing_comes_back_when_the_collection_cannot_be_kept(self):
+        self.grant("write", "recover")
+        preview = self.preview()
+        self.journal.max_stored_bytes = self.journal.usage()["stored_payload_bytes"]
+        result = self.apply(preview)
+        self.assertNoWrite(result)
+        self.assertEqual(result.reason, "current_version_not_preserved")
+
     def test_the_two_kinds_of_preview_do_not_mix(self):
         self.grant("write", "recover")
         preview = self.preview()

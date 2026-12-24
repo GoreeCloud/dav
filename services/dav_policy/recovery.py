@@ -19,6 +19,7 @@ MAX_PAYLOAD = 1024 * 1024
 MAX_BATCH = 64
 MAX_BATCH_BYTES = 8 * 1024 * 1024
 MAX_RECORDS = 4096
+MAX_ATTEMPTS = 2048
 MAX_STORED_BYTES = 64 * 1024 * 1024
 
 @dataclass(frozen=True)
@@ -79,6 +80,23 @@ class RecoveryJournal:
               payload BLOB NOT NULL, digest TEXT NOT NULL,
               PRIMARY KEY(account, collection, attempt_id, stage)
             ) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS restore_progress (
+              account TEXT NOT NULL, collection TEXT NOT NULL,
+              attempt_id TEXT NOT NULL,
+              stage TEXT NOT NULL CHECK(stage IN ('admitted','ended')),
+              payload BLOB NOT NULL, digest TEXT NOT NULL,
+              PRIMARY KEY(account, collection, attempt_id, stage)
+            ) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS restore_open (
+              account TEXT NOT NULL, collection TEXT NOT NULL,
+              attempt_id TEXT NOT NULL,
+              PRIMARY KEY(account, collection, attempt_id)
+            ) WITHOUT ROWID""")
+            # Journals from before restore_open existed.
+            db.execute("""INSERT OR IGNORE INTO restore_open
+              SELECT account, collection, attempt_id FROM restore_attempts AS s WHERE stage='started'
+              AND NOT EXISTS (SELECT 1 FROM restore_attempts AS f WHERE f.account=s.account
+              AND f.collection=s.collection AND f.attempt_id=s.attempt_id AND f.stage='finished')""")
             db.execute("""CREATE TABLE IF NOT EXISTS family_policies (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               version INTEGER NOT NULL CHECK(version>0),
@@ -122,7 +140,7 @@ class RecoveryJournal:
     def _stored_bytes(db):
         return sum(db.execute(f"SELECT coalesce(sum(length(payload)),0) FROM {table}").fetchone()[0]
                    for table in ("revisions", "conflict_receipts", "conflict_decisions", "family_policies", "observation_receipts",
-                                 "restore_attempts"))
+                                 "restore_attempts", "restore_progress"))
 
     @staticmethod
     def _reserved_bytes(db):

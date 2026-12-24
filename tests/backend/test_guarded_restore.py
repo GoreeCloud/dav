@@ -14,11 +14,12 @@ from services.dav_policy.dav_observation import capture_observed
 from services.dav_policy.encrypted_recovery import FixturePayloadCodec
 from services.dav_policy.family_spaces import FamilyPolicyStore
 from services.dav_policy.guarded_restore import apply_observed_restore
-from services.dav_policy.observation_history import record_observation
+from services.dav_policy.observation_history import record_observation, verify_observation_receipt  # noqa: F401
 from services.dav_policy.observed_restore import preview_observed_restore
 from services.dav_policy.policy_gate import FixturePolicyGate
 from services.dav_policy.privacy import Grant
 from services.dav_policy.recovery import RecoveryJournal
+from services.dav_policy.write_fence import WriteFence
 
 spec = importlib.util.spec_from_file_location(
     "guarded_restore_fixture", Path(__file__).with_name("test_installed_roundtrip.py"))
@@ -47,6 +48,8 @@ class GuardedRestoreTests(unittest.TestCase):
         self.journal = RecoveryJournal(
             Path(temp.name) / "history.sqlite",
             codec=FixturePayloadCodec(AESGCM.generate_key(bit_length=256)))
+        self.fence = self.f.app = WriteFence(self.f.app, self.journal)
+        self.addCleanup(self.fence.close)
         self.store = FamilyPolicyStore(self.journal)
         self.store.create(**SCOPE)
         self.gate = FixturePolicyGate(self.store)
