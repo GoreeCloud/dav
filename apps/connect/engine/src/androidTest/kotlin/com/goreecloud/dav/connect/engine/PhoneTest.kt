@@ -343,7 +343,13 @@ class PhoneTest {
         assertEquals(SyncReport(sent = Counts(changed = 2)), b.sync())
         assertEquals(SyncReport(received = Counts(changed = 2)), a.sync())
         assertEquals(mapOf("Family" to listOf("Aunt", "Dentist", "Uncle")), a.groups())
+
+        // Again before anything else happened: the phone must know the version that it just sent.
+        assertEquals(1, resolver.update(ContentUris.withAppendedId(Groups.CONTENT_URI, there!!.toLong()), contentValuesOf(Groups.TITLE to "Kin"), null, null))
+        assertEquals(SyncReport(sent = Counts(changed = 1)), b.sync())
         assertEquals(SyncReport(), b.sync())
+        a.sync()
+        assertEquals(mapOf("Kin" to listOf("Aunt", "Dentist", "Uncle")), a.groups())
     }
 
     @Test

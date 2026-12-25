@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Break one safeguard of DAV Connect at a time and check that a test notices.
+
+Usage: sabotage_connect.py <python with DAV> [part/of]     part/of: only every of-th case, such as 1/3
+
+Changes the files of the engine and puts them back, so use a copy or CI. Needs imports/davx5/prepare.sh.
+"""
+from pathlib import Path
+import subprocess
+import sys
+
+CLIENT = Path(__file__).resolve().parent
+CONNECT = CLIENT.parents[1] / "apps/connect"
+CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
+SYNC, KEEP, TEXT, SERVER = "CollectionSync", "Conflicts", "Text", "Server"
+# Name of what is taken away: (file, code, broken code).
+CASES = {
+    "a change is sent whatever version is there": (
+        SYNC, "remote.updateMember(name, out.content, item.eTag.takeIf { item.scheduleTag == null }, item.scheduleTag)",
+        "remote.updateMember(name, out.content)"),
+    "a deletion is sent whatever version is there": (
+        SYNC, "remote.deleteMember(name, item.eTag.takeIf { item.scheduleTag == null }, item.scheduleTag)", "remote.deleteMember(name)"),
+    "a change of an unknown version is sent": (SYNC, "                    !item.hasVersion() -> null\n", ""),
+    "a deletion of an unknown version is sent": (SYNC, "if (!item.hasVersion())", "if (false)"),
+    "a conflict is not kept": (
+        SYNC, "        conflicts.notice(Conflict(address.toString(), name, kind, mine, theirs?.content, theirs?.eTag))\n", ""),
+    "our own upload counts as a conflict": (
+        SYNC, "theirs != null && sameContent(out.text, theirs.content) ->", "false && theirs != null ->"),
+    "a conflict replaces what is being written": (SYNC, "            items.changedSince(item, out) -> Unit\n", ""),
+    "a download replaces what is being written": (SYNC, "item != null && items.changedHere(item)", "false"),
+    "a deletion there replaces what is being written": (SYNC, "item != null && !items.changedHere(item)", "item != null"),
+    "one refused change ends the sync": (SYNC, "                    e.statusCode in REFUSED -> ", "                    false -> "),
+    "one unreadable item ends the sync": (SYNC, "        } catch (_: UnreadableItem) {", "        } catch (_: ArithmeticException) {"),
+    "a reader's words go to the server": (SYNC, "if (local.readOnly)", "if (false)"),
+    "a reader's words are dropped": (
+        SYNC, "            notice(Conflict.Kind.NOT_ALLOWED, item.fileName ?: out.fileName, out.text, null)\n", ""),
+    "what is gone there stays here after a full list": (SYNC, "                local.removeNotDirtyMarked(0)\n", ""),
+    "a full list does not start from nothing": (
+        SYNC, "                complete = true\n                local.markNotDirty(0)\n", "                complete = true\n"),
+    "an old bookmark is not noticed": (SYNC, "if (known == null || !e.errors.contains(Error(WebDAV.ValidSyncToken)))", "if (true)"),
+    "after a break in a full list the rest is forgotten": (SYNC, "known == null || known.initialSync == true", "known == null"),
+    "a list without end is followed": (SYNC, "state != null && !(more && state == known?.value)", "state != null"),
+    "what was seen is not remembered": (SYNC, "            local.lastSyncState = known\n", ""),
+    "a deletion that was already done ends the sync": (SYNC, "                    in GONE -> item.deleteLocal()\n", ""),
+    "my decision overwrites whatever is there": (
+        KEEP, "remote.updateMember(name, content(name, mine), ifETag = conflict.theirETag)", "remote.updateMember(name, content(name, mine))"),
+    "an unseen version is not shown": (KEEP, "            update(conflict.copy(theirs = now?.content, theirETag = now?.eTag))\n", ""),
+    "a decision whose answer got lost is asked again": (KEEP, "!sameContent(mine, now.content)", "true"),
+    "both versions are the same event": (KEEP, "withNewUid(mine!!, uid)", "mine!!"),
+    "trying again makes a third event": (
+        KEEP, 'UUID.nameUUIDFromBytes("${conflict.collection}\\n$name\\n${conflict.id}\\n$mine".toByteArray())', "UUID.randomUUID()"),
+    "a reader may push": (KEEP, "choice == Choice.THEIRS || conflict.kind != Conflict.Kind.NOT_ALLOWED", "true"),
+    "the same conflict is asked twice": (KEEP, "db.delete(", "if (false) db.delete("),
+    "a reader's words replace each other": (KEEP, " AND kind!=?", " AND kind IS NOT ?||'x'"),
+    "a conflict is settled twice": (KEEP, "id=? AND settled IS NULL", "id=?"),
+    "settled conflicts end early": (KEEP, "Duration.ofDays(365)", "Duration.ofDays(364)"),
+    "a different text counts as the same": (TEXT, "facts(one) == facts(other)", "true"),
+    "a line may move to another alarm": (TEXT, 'open.last().facts += "$it" }\n            in STAMPS', "open.last().facts += it.facts }\n            in STAMPS"),
+    "the password goes to other servers": (SERVER, "if (server.sameServer(request.url.build()))", "if (true)"),
+    "the password goes out without HTTPS": (SERVER, "server.protocol == URLProtocol.HTTPS ||", "true ||"),
+}
+
+
+def passes(python):
+    done = subprocess.run(
+        [sys.executable, str(CLIENT / "for_connect.py"), python, "./gradlew", "--quiet", ":engine:testDebugUnitTest",
+         "--tests", "com.goreecloud.*"], cwd=CONNECT, capture_output=True, text=True)
+    return done.returncode == 0, done.stdout + done.stderr
+
+
+def main(python, part="1/1"):
+    number, of = map(int, part.split("/"))
+    good, said = passes(python)
+    if not good:
+        raise SystemExit("the tests fail before anything is broken:\n" + said[-4000:])
+    missed = []
+    for i, (name, (file, old, new)) in enumerate(CASES.items()):
+        path = CODE / f"{file}.kt"
+        text = path.read_text()
+        if text.count(old) != 1:
+            raise SystemExit(f"{name}: the code is there {text.count(old)} times")
+        if i % of != number - 1:
+            continue
+        path.write_text(text.replace(old, new))
+        try:
+            good, said = passes(python)
+        finally:
+            path.write_text(text)
+        if "Compilation error" in said:
+            raise SystemExit(f"{name}: does not compile\n{said[-3000:]}")
+        print("MISSED" if good else "noticed", "-", name, flush=True)
+        missed += [name] * good
+    print(f"{len(missed)} missed")
+    return bool(missed)
+
+
+if __name__ == "__main__":
+    sys.exit(main(str(Path(sys.argv[1]).absolute()), *sys.argv[2:]))

@@ -6,6 +6,8 @@ import at.bitfire.dav4jvm.ktor.DavCalendar
 import at.bitfire.davdroid.resource.local.LocalCollection
 import at.bitfire.davdroid.resource.local.LocalResource
 import at.bitfire.davdroid.resource.local.SyncState
+import at.bitfire.davdroid.resource.remote.CollectionSyncItem
+import at.bitfire.davdroid.resource.remote.WebDavCollection
 import at.bitfire.davdroid.resource.remote.WebDavCollection.Capabilities
 import at.bitfire.davdroid.resource.remote.WebDavCollection.MultiGetItem
 import com.goreecloud.dav.connect.engine.Conflict.Kind
@@ -13,6 +15,8 @@ import io.ktor.client.request.get
 import io.ktor.http.Url
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,7 +48,7 @@ class SyncTest {
 
         init { phones += this }
 
-        fun sync(): SyncReport = runBlocking { CollectionSync(place.address, remote, calendar, conflicts).run() }
+        fun sync(from: WebDavCollection = remote): SyncReport = runBlocking { CollectionSync(place.address, from, calendar, conflicts).run() }
 
         /** A sync that must get through. */
         fun synced(): SyncReport = sync().also {
@@ -227,6 +231,99 @@ class SyncTest {
         deletedThere()
         assertEquals(Outcome.DONE, b.decide(Choice.THEIRS))
         everywhere()
+    }
+
+    @Test
+    fun `my deletion counts when only its answer got lost`() {
+        deletedHere()
+        b.trouble.loseAnswerTo("DELETE")
+        assertThrows(IOException::class.java) { b.decide(Choice.MINE) }
+        b.trouble.none()
+        assertEquals(Outcome.DONE, b.decide(Choice.MINE))
+        everywhere()
+    }
+
+    @Test
+    fun `without a known version nothing is overwritten or deleted`() {
+        together("One", "Two")
+        for (title in listOf("One", "Two"))
+            a.calendar[title].change("$title from the phone")
+        a.synced()
+        b.calendar.items.forEach { it.eTag = null }
+        b.calendar["One"].change("One from the tablet")
+        b.calendar["Two"].delete()
+        assertEquals(2, b.synced().conflicts)
+        assertEquals(listOf("One from the phone", "Two from the phone"), b.titles())
+        assertEquals(setOf(Kind.CHANGED_TWICE, Kind.DELETED_HERE), runBlocking { b.conflicts.open() }.map { it.kind }.toSet())
+        assertEquals(SyncReport(), a.sync())
+    }
+
+    @Test
+    fun `a conflict waits until I stop writing`() {
+        together("Dentist")
+        a.calendar["Dentist"].change("Dentist at ten")
+        a.synced()
+        b.calendar["Dentist"].change("Dentist at ele")
+        b.trouble.once("REPORT") { b.calendar["Dentist at ele"].change("Dentist at eleven") }
+        assertEquals(0, b.synced().conflicts)
+        assertEquals(listOf("Dentist at eleven"), b.titles())
+        assertEquals(1, b.synced().conflicts)
+        assertTrue("SUMMARY:Dentist at eleven" in b.conflict().mine!!)
+    }
+
+    @Test
+    fun `there is nothing to decide where I may only read`() {
+        together("Dentist")
+        val reader = Phone("watch", readOnly = true)
+        reader.synced()
+        reader.calendar.write("New here")
+        reader.synced()
+        for (choice in listOf(Choice.MINE, Choice.BOTH))
+            assertThrows(IllegalArgumentException::class.java) { reader.decide(choice) }
+        assertEquals(Outcome.DONE, reader.decide(Choice.THEIRS))
+    }
+
+    /** Lists the changes in parts, as a server may do. [stuck] never comes to an end. */
+    private inner class InParts(private val whole: WebDavCollection, private val stuck: Boolean = false) : WebDavCollection by whole {
+        private var all = emptyList<CollectionSyncItem>()
+        private fun state(value: String) = CollectionSyncItem.SyncToken(at.bitfire.dav4jvm.property.webdav.SyncToken(value))
+        override fun listChanges(since: SyncState?) = flow {
+            val part = since?.value?.substringAfter("part ", "")?.toIntOrNull() ?: 0
+            if (part == 0)
+                all = whole.listChanges(since).toList()
+            val changes = all.filter { it !is CollectionSyncItem.SyncToken }
+            changes.drop(part * 2).take(2).forEach { emit(it) }
+            if (stuck || changes.size > part * 2 + 2) {
+                emit(CollectionSyncItem.FurtherChanges)
+                emit(state(if (stuck) "part 1" else "part ${part + 1}"))
+            } else
+                emit(all.single { it is CollectionSyncItem.SyncToken })
+        }
+    }
+
+    @Test
+    fun `a long list may come in parts and break off between them`() {
+        together("1", "2", "3", "4", "5", "Gone")
+        a.calendar["Gone"].delete()
+        a.calendar.write("6")
+        a.synced()
+        b.calendar.lastSyncState = null
+        var reports = 0
+        b.trouble.before = { if (it.method.value == "REPORT" && ++reports == 2) throw IOException("made-up trouble") }
+        val parts = InParts(b.remote)
+        b.calendar.items.forEach { it.eTag = "old" }
+        assertEquals(Stopped.Why.OFFLINE, b.sync(parts).stopped?.why)
+        b.trouble.none()
+        assertNull(b.sync(parts).stopped)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6"), b.titles())
+        assertEquals(SyncReport(), b.sync())
+    }
+
+    @Test
+    fun `a list that never ends is given up`() {
+        together("1", "2", "3")
+        b.calendar.lastSyncState = null
+        assertEquals(Stopped.Why.SERVER, b.sync(InParts(b.remote, stuck = true)).stopped?.why)
     }
 
     @Test

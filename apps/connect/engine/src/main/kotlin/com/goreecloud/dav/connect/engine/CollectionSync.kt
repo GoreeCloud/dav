@@ -125,7 +125,7 @@ class CollectionSync<T : LocalResource>(
                     arrived(item, name, out, result.eTag, result.scheduleTag)
             } catch (e: HttpException) {
                 when {
-                    e.statusCode == 412 || item.fileName != null && e.statusCode in GONE -> noticeChangedTwice(item, name, out)
+                    e.statusCode == 412 -> noticeChangedTwice(item, name, out)     // also when it is no longer there
                     // It stays marked as changed, so that every sync tries again.
                     e.statusCode in REFUSED -> report.problems += Problem(name, e.statusCode)
                     else -> throw e
@@ -190,7 +190,8 @@ class CollectionSync<T : LocalResource>(
 
     private suspend fun getChanges(now: SyncState?) {
         var known = local.lastSyncState?.takeIf { it.type == SyncState.Type.SYNC_TOKEN }
-        if (known != null && known.initialSync != true && known.value == now?.value)
+        // [now] is from before anything was sent. A group only learns its new version from the list.
+        if (sentNow.isEmpty() && known != null && known.initialSync != true && known.value == now?.value)
             return
         var complete = known == null || known.initialSync == true
         if (known == null)
