@@ -95,8 +95,8 @@ class SyncTest {
     fun `changes made offline on both phones arrive later`() {
         together("One", "Two")
         a.trouble.before = { throw IOException("made-up: no connection") }
-        a.calendar["One"].change("One, changed offline")
-        a.calendar.write("Three, made offline")
+        a.calendar["One"].change("One changed offline")
+        a.calendar.write("Three made offline")
         repeat(2) { assertEquals(Stopped.Why.OFFLINE, a.sync().stopped?.why) }
         b.calendar["Two"].delete()
         b.calendar.write("Four")
@@ -104,7 +104,7 @@ class SyncTest {
         a.trouble.none()
         a.synced()
         b.synced()
-        val now = listOf("Four", "One, changed offline", "Three, made offline")
+        val now = listOf("Four", "One changed offline", "Three made offline")
         assertEquals(now to now, a.titles() to b.titles())
     }
 
@@ -476,6 +476,7 @@ class Memory(override val readOnly: Boolean) : LocalCollection<Memory.Event>, It
     override fun countModified() = items.count { it.dirty && !it.deleted }
     override fun countDirty() = items.count { it.dirty }
 
+    override suspend fun notListed() = items.count { !it.dirty && it.flags == 0 }
     override suspend fun outgoing(item: Event, abilities: Capabilities) =
         Outgoing("${item.uid}.ics", TextContent(item.text(), DavCalendar.MIME_ICALENDAR_UTF8))
     override suspend fun changedSince(item: Event, out: Outgoing) = !sameContent(item.text(), out.text)

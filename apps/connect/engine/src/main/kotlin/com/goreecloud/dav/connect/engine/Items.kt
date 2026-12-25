@@ -53,6 +53,9 @@ interface Items<T : LocalResource> {
 
     suspend fun prepare() {}
 
+    /** The order in which changes are sent. */
+    fun inOrder(changed: List<T>): List<T> = changed
+
     suspend fun outgoing(item: T, abilities: Capabilities): Outgoing
 
     /** Whether the person changed the item again after [out] was read. */
@@ -74,6 +77,9 @@ interface Items<T : LocalResource> {
      * @throws UnreadableItem when it cannot be read
      */
     suspend fun save(fileName: String, theirs: MultiGetItem, item: T?): Boolean
+
+    /** How many items the server did not list, when it listed everything. */
+    suspend fun notListed(): Int
 
     suspend fun finish() {}
 }
@@ -169,6 +175,9 @@ class EventItems(override val local: LocalCalendar) : Items<LocalEvent> {
             local.add(event)
         return true
     }
+
+    override suspend fun notListed() = calendar.countEvents(
+        "ifnull(${Events.DIRTY},0)=0 AND ${Events.ORIGINAL_ID} IS NULL AND ${EventsContract.COLUMN_FLAGS}=0", null)
 }
 
 class ContactItems(override val local: LocalAddressBook) : Items<LocalAddress> {
@@ -176,6 +185,9 @@ class ContactItems(override val local: LocalAddressBook) : Items<LocalAddress> {
     private val groups = VCard4Strategy(local)
 
     override suspend fun prepare() = groups.beforeUploadDirty()
+
+    /** A group names its members by their UID, and a new contact only gets one when it is sent. */
+    override fun inOrder(changed: List<LocalAddress>) = changed.sortedBy { it is LocalGroup }
 
     override suspend fun outgoing(item: LocalAddress, abilities: Capabilities): Outgoing {
         val contact = when (item) {
@@ -245,6 +257,10 @@ class ContactItems(override val local: LocalAddressBook) : Items<LocalAddress> {
         }
         return true
     }
+
+    override suspend fun notListed() =
+        book.countRawContacts("${RawContacts.DIRTY}=0 AND ${RawContactColumns.FLAGS}=0", null) +
+                book.countGroups("${Groups.DIRTY}=0 AND ${GroupColumns.FLAGS}=0", null)
 
     override suspend fun finish() = groups.postProcess()
 }

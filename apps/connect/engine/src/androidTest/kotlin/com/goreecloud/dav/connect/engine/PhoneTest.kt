@@ -27,7 +27,6 @@ import at.bitfire.synctools.vcard.GroupMethod
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -314,16 +313,16 @@ class PhoneTest {
     fun aLostAnswerMakesNoSecondContact() {
         val (a, b) = books()
         a.write("Uncle", "555-0101")
-        repeat(2) {
+        for (number in listOf("555-0102", "555-0103")) {
             a.trouble.loseAnswerTo("PUT")
             runCatching { a.sync() }
             a.trouble.none()
             assertEquals(0, a.sync().conflicts)
-            a.number("Uncle", "555-0102")
+            a.number("Uncle", number)
         }
         a.sync()
         b.sync()
-        assertEquals(mapOf("Uncle" to "555-0102"), b.people())
+        assertEquals(mapOf("Uncle" to "555-0103"), b.people())
     }
 
     @Test
@@ -333,18 +332,18 @@ class PhoneTest {
         for (name in listOf("Aunt", "Uncle"))
             a.data(a.write(name, "555-0101"), GroupMembership.CONTENT_ITEM_TYPE, GroupMembership.GROUP_ROW_ID to family)
         a.write("Dentist", "555-0102")
-        a.sync()
-        b.sync()
+        assertEquals(SyncReport(sent = Counts(added = 4)), a.sync())
+        assertEquals(SyncReport(received = Counts(added = 4)), b.sync())
+        assertEquals(SyncReport(), a.sync())
         assertEquals(mapOf("Family" to listOf("Aunt", "Uncle")), b.groups())
         assertEquals(3, b.people().size)
 
         val there = rows(Groups.CONTENT_URI, "${Groups.ACCOUNT_NAME}='${b.account.name}'", Groups._ID).single().single()
         b.data(b.contact("Dentist"), GroupMembership.CONTENT_ITEM_TYPE, GroupMembership.GROUP_ROW_ID to there)
-        assertEquals(0, b.sync().conflicts)
-        assertEquals(0, a.sync().conflicts)
+        assertEquals(SyncReport(sent = Counts(changed = 2)), b.sync())
+        assertEquals(SyncReport(received = Counts(changed = 2)), a.sync())
         assertEquals(mapOf("Family" to listOf("Aunt", "Dentist", "Uncle")), a.groups())
         assertEquals(SyncReport(), b.sync())
-        assertNull(a.sync().stopped)
     }
 
     companion object {

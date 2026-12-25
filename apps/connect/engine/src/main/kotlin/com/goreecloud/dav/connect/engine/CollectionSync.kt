@@ -109,7 +109,7 @@ class CollectionSync<T : LocalResource>(
     }
 
     private suspend fun sendChanges() {
-        for (item in local.findDirty().toList()) {
+        for (item in items.inOrder(local.findDirty().toList())) {
             val out = items.outgoing(item, abilities)
             val name = item.fileName ?: out.fileName
             try {
@@ -213,8 +213,10 @@ class CollectionSync<T : LocalResource>(
             val more = CollectionSyncItem.FurtherChanges in page
             check(state != null && !(more && state == known?.value)) { "The server's list of changes does not end" }
             known = SyncState(SyncState.Type.SYNC_TOKEN, state, complete && more)
-            if (!more && complete)
-                report.received.deleted += local.removeNotDirtyMarked(0)
+            if (!more && complete) {
+                report.received.deleted += items.notListed()
+                local.removeNotDirtyMarked(0)
+            }
             local.lastSyncState = known
             if (!more)
                 return

@@ -36,6 +36,6 @@ passed=$(grep -cx 'INSTRUMENTATION_STATUS_CODE: 0' <<<"$out" || true)
 wanted=$(grep -m1 -oP 'numtests=\K\d+' <<<"$out" || echo none)
 echo "$passed of $wanted tests on Android passed"
 if [ "$passed" != "$wanted" ] || ! grep -qx 'INSTRUMENTATION_CODE: -1' <<<"$out"; then
-  on logcat -d '*:E' | tail -150
+  on logcat -d TestRunner:E AndroidRuntime:E '*:S' | tail -80
   exit 1
 fi
