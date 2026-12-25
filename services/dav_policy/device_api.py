@@ -5,7 +5,17 @@
     POST   /.goreecloud/devices        {"name", "access": "read" or "full", "days"}
     DELETE /.goreecloud/devices/<id>   withdraw one
 
-Every request needs a person's access token from GoreeCloud Identity with the
+A device looks after its own password with that password (Basic). This also
+works without Identity, so that signing out on a phone really shuts it out:
+
+    GET    /.goreecloud/device         whose it is, and until when it works
+    DELETE /.goreecloud/device         withdraw it
+
+An app learns here where people sign in (RFC 9728). Anyone may read it:
+
+    GET    /.well-known/oauth-protected-resource
+
+Every request for /.goreecloud/devices needs a person's access token from GoreeCloud Identity with the
 scope dav.devices.manage, which Identity confirms each time. The person must
 have been linked to an account in DAV by an administrator. DAV never makes an
 account by itself.
@@ -16,6 +26,7 @@ phone can be shut out quickly.
 
 Everything else is passed on to the calendar server.
 """
+from base64 import b64decode
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -27,6 +38,8 @@ from .identity_tokens import Denied, IdentityVerifier
 
 SCOPE = "dav.devices.manage"
 PATH = "/.goreecloud/devices"
+OWN = "/.goreecloud/device"
+ABOUT = "/.well-known/oauth-protected-resource"
 FRESH = 300
 MAX_BODY = 4096
 MAX_DAYS = 366
@@ -97,18 +110,22 @@ class _Answer(Exception):
 
 
 class DeviceApi:
-    """WSGI application in front of the calendar server."""
+    """WSGI application in front of the calendar server.
 
-    def __init__(self, app, keys, people, verifier, *, clock=lambda: int(time.time()), log=lambda word: None):
+    Without a verifier nobody can sign in here, but a device still looks after
+    its own password. about is the public notice for apps, or None.
+    """
+
+    def __init__(self, app, keys, people, verifier=None, *, about=None, clock=lambda: int(time.time()), log=lambda word: None):
         if (not isinstance(keys, DeviceKeys) or not isinstance(people, People)
-                or not isinstance(verifier, IdentityVerifier)):
+                or verifier is not None and not isinstance(verifier, IdentityVerifier)):
             raise ValueError("invalid configuration")
         self._app, self._keys, self._people, self._verifier = app, keys, people, verifier
-        self._clock, self._log = clock, log
+        self._about, self._clock, self._log = about, clock, log
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "")
-        if not path.startswith("/.goreecloud/"):
+        if not path.startswith("/.goreecloud/") and path != ABOUT:
             return self._app(environ, start_response)
         try:
             status, body = self._answer(environ["REQUEST_METHOD"], path, environ)
@@ -126,13 +143,21 @@ class DeviceApi:
         start_response(f"{status} {_STATUS[status]}", fixed + list(headers))
         return [raw]
 
-    def _answer(self, method, path, environ):
-        one = _ONE.fullmatch(path)
-        if path != PATH and not one:
-            raise _Answer(404, "not_found")
-        allowed = ("DELETE",) if one else ("GET", "POST")
+    @staticmethod
+    def _only(method, *allowed):
         if method not in allowed:
             raise _Answer(405, "method_not_allowed", ("Allow", ", ".join(allowed)))
+
+    def _answer(self, method, path, environ):
+        if path == OWN:
+            return self._own(method, environ)
+        if path == ABOUT and self._about is not None:
+            self._only(method, "GET")
+            return 200, self._about
+        one = _ONE.fullmatch(path)
+        if self._verifier is None or path != PATH and not one:
+            raise _Answer(404, "not_found")
+        self._only(method, *(("DELETE",) if one else ("GET", "POST")))
         person = self._person(environ)
         actor = self._people.actor(person.issuer, person.subject)
         if actor is None:
@@ -157,6 +182,22 @@ class DeviceApi:
         key, password = self._keys.issue(actor=actor, device=name, actions=actions, now=now,
                                          expires_at=now + days * 86400)
         return 201, self._show(key, now) | {"user": actor, "password": password}
+
+    def _own(self, method, environ):
+        self._only(method, "GET", "DELETE")
+        kind, _, login = environ.get("HTTP_AUTHORIZATION", "").partition(" ")
+        try:
+            name, _, password = b64decode(login, validate=True).decode().partition(":") if kind.lower() == "basic" else ("", "", "")
+        except ValueError:
+            name = password = ""
+        now = self._clock()
+        key = self._keys.verify(name, password, now=now)
+        if key is None:
+            raise _Answer(401, "invalid_password", ("WWW-Authenticate", 'Basic realm="GoreeCloud DAV", charset="UTF-8"'))
+        if method == "DELETE":
+            self._keys.revoke(key.key_id, now=now)
+            return 204, None
+        return 200, self._show(key, now) | {"user": key.actor}
 
     def _person(self, environ):
         kind, _, token = environ.get("HTTP_AUTHORIZATION", "").partition(" ")

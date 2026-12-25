@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PLACES = 40
+PLACES = 120
 FILL = """
 import contextlib, io, json, sys
 from services.dav_policy import admin
@@ -33,7 +33,7 @@ for i in range(int(sys.argv[2])):
         do("add", kind, f"anna/{letter}{i}", f"{kind.title()} {i}")
         do("allow", "anna", f"anna/{letter}{i}", "full")
 print(json.dumps({name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
-                  for name in ("phone", "tablet", "watch")}))
+                  for name in ("phone", "tablet", "watch", "spare", "leaver")}))
 """
 
 

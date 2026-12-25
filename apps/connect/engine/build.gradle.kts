@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.guava)
     implementation(libs.kotlin.stdlib)
     implementation(libs.kotlinx.coroutines)
+    implementation(libs.nimbus.oidc)
     compileOnly(libs.spotbugs.annotations)
 
     testImplementation(libs.dav4jvm)

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.goreecloud.dav.connect.engine
+
+import android.accounts.AbstractAccountAuthenticator
+import android.accounts.Account
+import android.accounts.AccountAuthenticatorResponse
+import android.accounts.AccountManager
+import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.AbstractThreadedSyncAdapter
+import android.content.ComponentName
+import android.content.ContentProviderClient
+import android.content.Context
+import android.content.Intent
+import android.content.SyncResult
+import android.os.Bundle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+/** Syncs without the person: every hour, and soon after they change something. Android picks the moment. */
+object Background {
+    internal const val HOURLY = 1
+    internal const val SOON = 2
+    private const val HOUR = 3_600_000L
+
+    private fun jobs(context: Context) = context.getSystemService(JobScheduler::class.java)
+
+    private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, SyncJob::class.java))
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        .setPersisted(true)     // goes on after the phone was restarted
+
+    /** Every hour. Does nothing when that is already so, because starting again would start the hour again. */
+    fun start(context: Context) {
+        if (jobs(context).getPendingJob(HOURLY) == null)
+            check(jobs(context).schedule(job(context, HOURLY).setPeriodic(HOUR).build()) == JobScheduler.RESULT_SUCCESS)
+    }
+
+    /** In a few seconds, because changes often come together. Without a connection as soon as there is one. */
+    fun soon(context: Context) {
+        val job = job(context, SOON).setMinimumLatency(5_000).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+        check(jobs(context).schedule(job.build()) == JobScheduler.RESULT_SUCCESS)
+    }
+
+    fun stop(context: Context) {
+        jobs(context).cancel(HOURLY)
+        jobs(context).cancel(SOON)
+    }
+}
+
+class SyncJob : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = ConcurrentHashMap<Int, Job>()
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        running[params.jobId] = scope.launch {
+            val connect = Connect.of(applicationContext)
+            val stopped = connect.sync()
+            ensureActive()
+            if (connect.login == null)
+                Background.stop(applicationContext)
+            jobFinished(params, params.jobId == Background.SOON && stopped?.why in WAIT)
+        }
+        return true
+    }
+
+    /** Android needs the phone for something else, or the connection is gone. A sync may end at any point. */
+    override fun onStopJob(params: JobParameters): Boolean {
+        running.remove(params.jobId)?.cancel()
+        return true
+    }
+
+    override fun onDestroy() = scope.cancel()
+
+    private companion object {
+        /** These may be over in a moment. The others need the person, or the next hour. */
+        val WAIT = setOf(Stopped.Why.OFFLINE, Stopped.Why.SERVER)
+    }
+}
+
+/** Android calls this when the person changed something in one of our calendars or address books. */
+abstract class Changes : Service() {
+    private val adapter by lazy {
+        object : AbstractThreadedSyncAdapter(applicationContext, true) {
+            override fun onPerformSync(account: Account?, extras: Bundle?, authority: String?, provider: ContentProviderClient?, result: SyncResult?) =
+                Background.soon(context)
+        }
+    }
+
+    override fun onBind(intent: Intent?) = adapter.syncAdapterBinder
+}
+
+class CalendarChanges : Changes()
+class ContactChanges : Changes()
+
+/** Android wants every account to belong to an app. Signing in happens in the app only. */
+open class Accounts : Service() {
+    override fun onBind(intent: Intent?) = object : AbstractAccountAuthenticator(this) {
+        /** From Android's settings: opens the app. */
+        override fun addAccount(r: AccountAuthenticatorResponse?, type: String?, token: String?, features: Array<String>?, o: Bundle?) =
+            Bundle().apply {
+                val app = packageManager.getLaunchIntentForPackage(packageName)
+                if (app != null)
+                    putParcelable(AccountManager.KEY_INTENT, app)
+                else
+                    putInt(AccountManager.KEY_ERROR_CODE, AccountManager.ERROR_CODE_UNSUPPORTED_OPERATION)
+            }
+
+        override fun editProperties(r: AccountAuthenticatorResponse?, type: String?) = null
+        override fun getAuthTokenLabel(token: String?) = null
+        override fun confirmCredentials(r: AccountAuthenticatorResponse?, a: Account?, o: Bundle?) = null
+        override fun updateCredentials(r: AccountAuthenticatorResponse?, a: Account?, token: String?, o: Bundle?) = null
+        override fun getAuthToken(r: AccountAuthenticatorResponse?, a: Account?, token: String?, o: Bundle?) = null
+        override fun hasFeatures(r: AccountAuthenticatorResponse?, a: Account?, features: Array<out String>?) = null
+    }.iBinder
+}
+
+/** The same for address books, because Android needs a kind of account of their own for them. */
+class BookAccounts : Accounts()

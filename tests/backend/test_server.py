@@ -16,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from services.dav_policy.server import BadSettings, Site, address, read_settings  # noqa: E402
+from services.dav_policy.server import about, BadSettings, Site, address, read_settings  # noqa: E402
 
 EVENT = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic fixture//EN\r\nBEGIN:VEVENT\r\nUID:{0}\r\n"
          "DTSTAMP:20261215T000000Z\r\nDTSTART:20270115T100000Z\r\nSUMMARY:{1}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
@@ -264,6 +264,32 @@ class ServerTests(unittest.TestCase):
         self.write(data="relative")
         with self.assertRaises(BadSettings):
             read_settings(self.settings)
+
+    def test_apps_learn_the_address_that_people_use(self):
+        identity = "[identity]\nissuer = 'https://id.example.org/realms/family'\nclient_key_file = '/x'\napps = ['a']\n"
+        for wrong in ("http://dav.example.org", "https://dav.example.org/", "https://dav.example.org/x", "https://", "dav.example.org",
+                      "https://a@dav.example.org", "https://DAV.example.org", "https://dav.example.org?x", "https://dav.example.org:0",
+                      "https://dav.example.org:x", ""):
+            self.write(identity + f"address = {json.dumps(wrong)}\n")
+            with self.assertRaises(BadSettings, msg=wrong):
+                read_settings(self.settings)
+        self.write(identity + "address = 5\n")
+        with self.assertRaises(BadSettings):
+            read_settings(self.settings)
+        self.write(identity + "address = 'https://dav.example.org:8443'\n")
+        self.assertEqual(about(read_settings(self.settings)["identity"]), {
+            "resource": "https://dav.example.org:8443", "authorization_servers": ["https://id.example.org/realms/family"],
+            "scopes_supported": ["dav.devices.manage"], "bearer_methods_supported": ["header"], "resource_name": "GoreeCloud DAV"})
+        self.write(identity)
+        self.assertIsNone(about(read_settings(self.settings)["identity"]))
+
+    def test_a_phone_signs_itself_out_without_identity(self):
+        self.start()
+        self.assertEqual(json.loads(self.send("GET", "/.goreecloud/device", expected=200))["user"], "anna")
+        self.send("GET", "/.goreecloud/devices", expected=404)
+        self.send("GET", "/.well-known/oauth-protected-resource", expected=404)
+        self.send("DELETE", "/.goreecloud/device", expected=204)
+        self.send("GET", HOME, expected=401)
 
     def test_prepare_never_replaces(self):
         key = (self.root / "journal.key").read_bytes()

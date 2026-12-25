@@ -4,7 +4,7 @@
 
 DAV Connect will keep the calendar and contacts of an Android phone in sync with a family's own DAV server.
 
-**There is no app to install yet.** The sync engine works. The screens, signing in and syncing in the background come next.
+**There is no app to install yet.** Signing in and syncing work, also in the background. The screens come next.
 
 | Folder | Contents |
 | --- | --- |
@@ -18,6 +18,22 @@ DAV Connect will keep the calendar and contacts of an Android phone in sync with
 3. It asks the server what changed since last time, and gets only that. An item that is being edited right now is left alone until the next sync.
 
 A break at any point loses nothing: the next sync goes on from there. When only the server's answer got lost, the engine recognizes its own upload.
+
+## Signing in
+
+1. The app asks the person's own server where people sign in (`/.well-known/oauth-protected-resource`). That document must be about exactly this server.
+2. The person signs in there with the phone's own browser. The app uses OpenID Connect with an authorization code and PKCE, and checks the signed answer.
+3. With this sign-in it gets a password for this phone from the server, and then gives the sign-in back. It never sees the person's own password.
+
+The password is kept encrypted, with a key that stays in Android's key store. This part is based on GoreeCloud Notify.
+
+## In the background
+
+Android starts a sync every hour, and a few seconds after the person changes something. All calendars are in one Android account. Every address book has one of its own, because Android cannot tell them apart otherwise.
+
+Turning something off, or signing out, first sends what the server does not have yet. When that fails, nothing is removed, unless the person says that it may be lost.
+
+The app that uses this engine must switch off Android's backup (`allowBackup`), because conflicts keep the text of events.
 
 ## Build and test
 
@@ -46,4 +62,4 @@ The checksums leave out six old libraries with known vulnerabilities, or with a 
 GPL-3.0-only, because the reused parts have that license. See [imports/davx5](../../imports/davx5/README.md). The text is in [LICENSE](../../LICENSE).
 
 ---
-Internal document revision: rev.2. Last edited: 2026-12-25T11:40:20Z.
+Internal document revision: rev.3. Last edited: 2026-12-25T20:16:54Z.

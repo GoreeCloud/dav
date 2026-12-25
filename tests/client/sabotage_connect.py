@@ -15,7 +15,7 @@ CLIENT = Path(__file__).resolve().parent
 CONNECT = CLIENT.parents[1] / "apps/connect"
 CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
 RESULTS = CONNECT / "engine/build/test-results/testDebugUnitTest"
-SYNC, KEEP, TEXT, SERVER = "CollectionSync", "Conflicts", "Text", "Server"
+SYNC, KEEP, TEXT, SERVER, SIGN, APP, PLACES = "CollectionSync", "Conflicts", "Text", "Server", "SignIn", "Connect", "Places"
 # Name of what is taken away: (file, code, broken code).
 CASES = {
     "a change is sent whatever version is there": (
@@ -61,6 +61,36 @@ CASES = {
     "a line may move to another alarm": (TEXT, 'open.last().facts += "$it" }\n            in STAMPS', "open.last().facts += it.facts }\n            in STAMPS"),
     "the password goes to other servers": (SERVER, "if (server.sameServer(request.url.build()))", "if (true)"),
     "the password goes out without HTTPS": (SERVER, "server.protocol == URLProtocol.HTTPS ||", "true ||"),
+    "a server sends people to the Identity of another one": (SIGN, 'about.optString("resource") != server || ', ""),
+    "people sign in without HTTPS": (SIGN, "serverAddress(place, allowLocalHttp) != place || ", ""),
+    "the sign-in goes to an address of someone else": (SIGN, 'it.startsWith("$issuer/") && ', ""),
+    "any app can finish a sign-in": (SIGN, "response.state == null || response.state != State(pending.state)", "false"),
+    "an old sign-in still works": (SIGN, "now() - pending.started !in 0..LIFETIME_MS", "false"),
+    "the answer of another Identity counts": (SIGN, "response.issuer != null && response.issuer.value != pending.identity.issuer", "false"),
+    "nobody checks who signed in": (
+        SIGN, "        IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))\n"
+              "            .validate(granted.idToken, Nonce(pending.nonce))\n", ""),
+    "the sign-in stays open": (SIGN, "refresh ?: access", 'com.nimbusds.oauth2.sdk.token.BearerAccessToken("x")'),
+    "the password shows up in reports": (SIGN, 'toString() = "DeviceLogin(redacted)"', 'toString() = "DeviceLogin($password)"'),
+    "everything is synced without being chosen": (APP, "some.filter { it.chosen && it.shared }", "some.filter { it.shared }"),
+    "what is no longer shared is synced": (APP, "some.filter { it.chosen && it.shared }", "some.filter { it.chosen }"),
+    "what is no longer shared can be changed": (APP, "                phone.freeze(gone.there)\n", "                Unit\n"),
+    "turning off drops unsent changes": (APP, "!evenUnsent && !allSent(listOf(place))", "false"),
+    "signing out drops unsent changes": (APP, "!allSent(chosen) || ", ""),
+    "signing out drops conflicts": (APP, " || conflicts.open().isNotEmpty()", ""),
+    "a password that still works is not mentioned": (APP, "                return@alone Left.OFFLINE\n", "                Unit\n"),
+    "something stays after signing out": (APP, "        conflicts.forget()\n", ""),
+    "the login stays after signing out": (APP, "        secrets.write(LOGIN, null)\n", ""),
+    "someone else takes over the calendars": (APP, "old.server != new.server || old.user != new.user", "false"),
+    "a removed account comes back": (APP, "if (!phone.joined())", "if (false)"),
+    "an old password stays usable": (APP, "            quietly { withdraw(old) }\n", "            Unit\n"),
+    "one broken calendar stops all": (APP, "if (report.stopped?.why in CONCERNS_ALL)", "if (report.stopped != null)"),
+    "calendars are read without permission": (APP, "                if (phone.allowed(there.kind))\n                    phone.with", "                if (true)\n                    phone.with"),
+    "two syncs meet": (APP, "one.withLock { withContext(Dispatchers.IO) { block() } }", "withContext(Dispatchers.IO) { block() }"),
+    "names go to the phone's log": (APP, '        Logger.getLogger("").level = Level.OFF\n', ""),
+    "history never ends": (PLACES, '"at < ?"', '"at < 0*?"'),
+    "a new calendar is chosen by itself": (PLACES, "chosen INTEGER NOT NULL DEFAULT 0", "chosen INTEGER NOT NULL DEFAULT 1"),
+    "signing out leaves the password usable": (SIGN, 'own("DELETE", ', 'own("GET", '),
 }
 
 
