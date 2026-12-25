@@ -283,6 +283,15 @@ class SyncTest {
         assertEquals(Outcome.DONE, reader.decide(Choice.THEIRS))
     }
 
+    @Test
+    fun `a sync without news asks only once`() {
+        together("Dentist")
+        var questions = 0
+        a.trouble.before = { questions++ }
+        assertEquals(SyncReport(), a.sync())
+        assertEquals(1, questions)
+    }
+
     /** Lists the changes in parts, as a server may do. [stuck] never comes to an end. */
     private inner class InParts(private val whole: WebDavCollection, private val stuck: Boolean = false) : WebDavCollection by whole {
         private var all = emptyList<CollectionSyncItem>()
@@ -312,6 +321,7 @@ class SyncTest {
         b.trouble.before = { if (it.method.value == "REPORT" && ++reports == 2) throw IOException("made-up trouble") }
         val parts = InParts(b.remote)
         b.calendar.items.forEach { it.eTag = "old" }
+        b.calendar.forgotten()
         assertEquals(Stopped.Why.OFFLINE, b.sync(parts).stopped?.why)
         b.trouble.none()
         assertNull(b.sync(parts).stopped)
@@ -460,7 +470,8 @@ class SyncTest {
         b.calendar.write("New")
         b.synced()
         a.calendar.lastSyncState = SyncState(SyncState.Type.SYNC_TOKEN, "http://radicale.org/ns/sync/" + "0".repeat(64))
-        assertEquals(SyncReport(received = Counts(added = 1, deleted = 1)), a.sync())
+        a.calendar.forgotten()
+        assertEquals(SyncReport(received = Counts(added = 1, deleted = 2)), a.sync())
         assertEquals(listOf("New", "Stays"), a.titles())
     }
 
@@ -562,6 +573,16 @@ class Memory(override val readOnly: Boolean) : LocalCollection<Memory.Event>, It
     }
 
     operator fun get(title: String) = items.single { it.title == title && !it.deleted }
+
+    /** An event that was deleted on the server so long ago that the server no longer says so. */
+    fun forgotten() {
+        items += Event("forgotten", "Forgotten").also {
+            it.fileName = "forgotten.ics"
+            it.eTag = "old"
+            it.flags = LocalResource.FLAG_REMOTELY_PRESENT
+        }
+    }
+
     fun write(title: String) { items += Event("event-${System.nanoTime()}-${++number}", title).also { it.dirty = true } }
 
     override val dbCollectionId = null
