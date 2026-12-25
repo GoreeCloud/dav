@@ -14,7 +14,7 @@ DAV Connect, the Android app of DAV, reuses two parts of [DAVx5](https://github.
 ## What we change
 
 - **Time zones:** an event that names its zone like `/freeassociation.sourceforge.net/Tzfile/Europe/Vienna`, as some mail programs do, stopped with an error, because the found zone was not used. A blank name matched any zone. `Z` and offsets such as `+02:00` stay what they are. Four tests show it.
-- **Pictures of contacts:** a picture that is only a link is not downloaded, because that would tell a stranger's server about the phone. DAVx5 then forgets the link, and the next edit deletes it on the server. Here it stays. A test shows it.
+- **Pictures of contacts:** a picture that is only a link is not downloaded, because that would tell a stranger's server about the phone. DAVx5 downloads it, and forgets the link when that fails. Here the link always stays, also after an edit. A test shows it.
 - **Core:** the address book gets what it needs directly, instead of from the settings and accounts of DAVx5. A workaround for Android 7 is left out.
 - **Credit:** two files come from OpenTasks by dmfs GmbH, under Apache-2.0. Their copyright notice, the license and the notice file are back.
 

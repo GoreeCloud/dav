@@ -28,7 +28,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-          cache-dependency-path: apps/connect/gradle/**
+          cache-dependency-path: |
+            apps/connect/gradle/**
+            apps/connect/**/*.gradle.kts
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
@@ -74,8 +76,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
-          cache-dependency-path: apps/connect/gradle/**
+          # No cache: this job does not need every library, and only the first one to finish may fill it.
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
@@ -108,7 +109,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-          cache-dependency-path: apps/connect/gradle/**
+          cache-dependency-path: |
+            apps/connect/gradle/**
+            apps/connect/**/*.gradle.kts
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
