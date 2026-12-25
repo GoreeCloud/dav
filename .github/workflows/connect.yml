@@ -29,11 +29,59 @@ jobs:
           java-version: 21
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
-      - name: Write the checksums of new libraries
+      - name: Prepare the DAV server
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Test it with our changes, and with the real server
         working-directory: apps/connect
-        run: ./gradlew --no-daemon --continue --write-verification-metadata sha256 :synctools:testDebugUnitTest :engine:compileDebugUnitTestKotlin :engine:assembleDebugAndroidTest :engine:testDebugUnitTest
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        env:
+          TZ: America/Chicago # one test needs a zone other than UTC
+        run: |
+          python3 ../../tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
+            ./gradlew --no-daemon --continue :synctools:testDebugUnitTest :engine:testDebugUnitTest
+      - name: Count the tests
         if: always()
+        working-directory: apps/connect
+        run: |
+          python3 - <<'PY'
+          import glob, sys, xml.etree.ElementTree as E
+          bad = False
+          for part in ("synctools", "engine"):
+              total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+              for name in glob.glob(f"{part}/build/test-results/**/*.xml", recursive=True):
+                  suite = E.parse(name).getroot()
+                  for key in total: total[key] += int(suite.get(key))
+                  for case in suite.iter("testcase"):
+                      why = case.find("failure") if case.find("failure") is not None else case.find("error")
+                      if why is not None:
+                          print("FAILED", case.get("classname"), case.get("name"))
+                          print("\n".join((why.text or "").splitlines()[:25]))
+              print(part, total)
+              bad |= not total["tests"] or bool(total["failures"] + total["errors"] + total["skipped"])
+          sys.exit(bad)
+          PY
+
+  android:
+    name: On Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: checksums
-          path: apps/connect/gradle/verification-metadata.xml
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Get the reused parts of DAVx5
+        run: imports/davx5/prepare.sh
+      - name: Prepare the DAV server
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Build the tests
+        working-directory: apps/connect
+        run: ./gradlew --no-daemon :engine:assembleDebugAndroidTest
+      - name: Let the emulator use the processor
+        run: sudo chmod 666 /dev/kvm
+      - name: Sync the calendar and contacts of Android with the real server
+        run: |
+          python3 tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
+            tests/client/emulator.sh apps/connect/engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk

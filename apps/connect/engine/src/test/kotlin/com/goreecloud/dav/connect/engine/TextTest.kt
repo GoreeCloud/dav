@@ -15,6 +15,12 @@ class TextTest {
             event("SUMMARY:A long title that", "DTSTART;TZID=\"America/Chicago\";X-A=1:20270115T100000", "DTSTAMP:20261215T000000Z"),
             event("DTSTART;X-A=1;tzid=America/Chicago:20270115T100000", "SUMMARY:A long tit", " le that", "DTSTAMP:20261216T000000Z")
         ))
+        assertTrue(sameContent(
+            event("RRULE:FREQ=WEEKLY;COUNT=4", "DESCRIPTION:One\\, two; three\\nfour") + "BEGIN:VTIMEZONE\nTZID:America/Chicago\nEND:VTIMEZONE",
+            event("RRULE:COUNT=4;FREQ=WEEKLY", "DESCRIPTION:One, two\\; three\\nfour")
+        ))
+        assertTrue(sameContent("TEL;TYPE=home,cell:1", "TEL;type=CELL;type=HOME:1"))
+        assertFalse(sameContent("TEL;TYPE=home,cell:1", "TEL;TYPE=home:1"))
         assertTrue(sameContent("BEGIN:VCARD\nREV:1\nFN:Émilie\nEND:VCARD\n", "BEGIN:VCARD\r\nFN:Émilie\r\nREV:2\r\nEND:VCARD"))
     }
 

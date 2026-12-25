@@ -15,8 +15,8 @@ private fun find(end: Char, line: String): Int {
 }
 
 /**
- * Whether two texts say the same. The order of the lines and of their settings does not count:
- * a server writes a text again in its own way.
+ * Whether two texts say the same. A server writes a text again in its own way. So the order of lines
+ * and settings does not count, nor needless backslashes, nor how a time zone is described (only its name).
  */
 fun sameContent(one: String, other: String): Boolean = facts(one) == facts(other)
 
@@ -34,9 +34,9 @@ private fun facts(text: String): String {
         val value = line.drop(colon + 1)
         when (name) {
             "BEGIN" -> open.addLast(Part(value.uppercase()))
-            "END" -> if (open.size > 1) open.removeLast().let { open.last().facts += "$it" }
+            "END" -> if (open.size > 1) open.removeLast().let { if (it.name != "VTIMEZONE") open.last().facts += "$it" }
             in STAMPS -> Unit
-            else -> open.last().facts += name + settings(line.substring(name.length, colon)) + ":" + value
+            else -> open.last().facts += name + settings(line.substring(name.length, colon)) + ":" + plain(name, value)
         }
     }
     while (open.size > 1)
@@ -44,16 +44,21 @@ private fun facts(text: String): String {
     return open.single().toString()
 }
 
+private fun plain(name: String, value: String) = when (name) {
+    "RRULE", "EXRULE" -> value.split(';').sorted().joinToString(";")
+    else -> value.replace(Regex("""\\([,;:])"""), "$1")
+}
+
+/** `TYPE=home,cell` and `type=CELL;type=HOME` are the same. */
 private fun settings(text: String): List<String> {
-    val found = mutableListOf<String>()
-    var rest = text.removePrefix(";")
-    while (rest.isNotEmpty()) {
-        val end = find(';', rest)
-        val one = rest.substring(0, end)
-        found += one.substringBefore('=').uppercase() + "=" + one.substringAfter('=', "").replace("\"", "")
-        rest = rest.drop(end + 1)
+    fun split(all: String, at: Char): List<String> {
+        val end = find(at, all)
+        return listOf(all.substring(0, end)) + if (end < all.length) split(all.substring(end + 1), at) else emptyList()
     }
-    return found.sorted()
+    return split(text.removePrefix(";"), ';').filter { it.isNotEmpty() }.flatMap { one ->
+        val name = one.substringBefore('=').uppercase()
+        split(one.substringAfter('=', ""), ',').map { "$name=" + it.replace("\"", "").let { v -> if (name == "TYPE") v.uppercase() else v } }
+    }.sorted()
 }
 
 /** The same event or contact as a new one. Every occurrence of an event has the UID, so all are changed. */
