@@ -127,6 +127,18 @@ class BackgroundTest {
         Background.start(context)
         val hourly = jobs.allPendingJobs.single { it.id == Background.HOURLY }
         assertTrue(hourly.isPeriodic && hourly.isPersisted && hourly.intervalMillis == 3_600_000L)
+        val timing = Timing(context)
+        try {
+            timing.everyMinutes = 15
+            Background.start(context)
+            assertEquals(900_000L, jobs.getPendingJob(Background.HOURLY)?.intervalMillis)
+            timing.everyMinutes = 0
+            Background.start(context)
+            assertNull(jobs.getPendingJob(Background.HOURLY))
+        } finally {
+            timing.everyMinutes = 60
+        }
+        Background.start(context)
         assertEquals(Left.DONE, runBlocking { connect.signOut(evenUnsent = true) })
         Background.soon(context)
         soon("the end of the hourly sync") { jobs.getPendingJob(Background.HOURLY) == null }
@@ -143,7 +155,7 @@ class BackgroundTest {
         assertEquals(null to account, calendarId to bookAccount)
         assertEquals(1, count(calendar))
         val aunt = writeContact("Aunt")
-        assertEquals(1, phone.unsent(book))
+        assertEquals(1 to mapOf(book.address to 1), phone.unsent(book) to connect.counts())
         assertEquals(Left.DONE, runBlocking { connect.turnOff(book.address) })
         assertNull(bookAccount)
         assertEquals(1, count(book))

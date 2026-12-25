@@ -35,7 +35,8 @@ class CollectionSync<T : LocalResource>(
     private val address: Url,
     private val remote: WebDavCollection,
     private val items: Items<T>,
-    private val conflicts: Conflicts
+    private val conflicts: Conflicts,
+    private val progress: (done: Int, of: Int) -> Unit = { _, _ -> }
 ) {
     private val local = items.local
     private lateinit var report: SyncReport
@@ -245,7 +246,9 @@ class CollectionSync<T : LocalResource>(
                 }
                 else -> Unit
             }
-        for (some in wanted.chunked(AT_ONCE))
+        var done = 0
+        for (some in wanted.chunked(AT_ONCE)) {
+            progress(done, wanted.size)
             for (theirs in remote.multiget(some, abilities).toList()) {
                 val name = extractFileName(theirs.url)
                 val item = local.findByName(name)
@@ -254,6 +257,8 @@ class CollectionSync<T : LocalResource>(
                 if (save(theirs, item) && name !in sentNow)
                     if (item == null) report.received.added++ else report.received.changed++
             }
+            done += some.size
+        }
     }
 
     /** @return whether it is now on this phone */

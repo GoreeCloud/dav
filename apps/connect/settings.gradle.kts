@@ -23,4 +23,5 @@ rootProject.name = "dav-connect"
 
 if (!file("synctools/build.gradle.kts").exists())
     error("The reused parts of DAVx5 are missing. Run imports/davx5/prepare.sh first.")
-include(":synctools", ":engine")
+include(":synctools", ":engine", ":app", ":gc-ui-compose")
+project(":gc-ui-compose").projectDir = file("vendor/gc-ui/gc-ui-compose")

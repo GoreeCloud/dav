@@ -26,11 +26,24 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
-/** Syncs without the person: every hour, and soon after they change something. Android picks the moment. */
+/** When to sync, as the person wants it. */
+class Timing(context: Context) {
+    private val kept = context.applicationContext.getSharedPreferences("timing", Context.MODE_PRIVATE)
+
+    var rightAway: Boolean
+        get() = kept.getBoolean("right_away", true)
+        set(yes) = kept.edit().putBoolean("right_away", yes).apply()
+
+    /** How often to look for what others changed. 0 means never. Android does not go below 15. */
+    var everyMinutes: Int
+        get() = kept.getInt("every", 60)
+        set(minutes) = kept.edit().putInt("every", minutes).apply()
+}
+
+/** Syncs without the person: every hour or as they chose, and soon after they change something. Android picks the moment. */
 object Background {
     internal const val HOURLY = 1
     internal const val SOON = 2
-    private const val HOUR = 3_600_000L
 
     private fun jobs(context: Context) = context.getSystemService(JobScheduler::class.java)
 
@@ -38,15 +51,18 @@ object Background {
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
         .setPersisted(true)     // goes on after the phone was restarted
 
-    /** Every hour. Does nothing when that is already so, because starting again would start the hour again. */
+    /** As often as [Timing] says. Does nothing when that is already so, because starting again would start the hour again. */
     fun start(context: Context) {
-        if (jobs(context).getPendingJob(HOURLY) == null)
-            check(jobs(context).schedule(job(context, HOURLY).setPeriodic(HOUR).build()) == JobScheduler.RESULT_SUCCESS)
+        val wanted = Timing(context).everyMinutes * 60_000L
+        if (wanted == 0L)
+            jobs(context).cancel(HOURLY)
+        else if (jobs(context).getPendingJob(HOURLY)?.intervalMillis != wanted)
+            check(jobs(context).schedule(job(context, HOURLY).setPeriodic(wanted).build()) == JobScheduler.RESULT_SUCCESS)
     }
 
     /** In a few seconds, because changes often come together. Without a connection as soon as there is one. */
-    fun soon(context: Context) {
-        val job = job(context, SOON).setMinimumLatency(5_000).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+    fun soon(context: Context, wait: Long = 5_000) {
+        val job = job(context, SOON).setMinimumLatency(wait).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
         check(jobs(context).schedule(job.build()) == JobScheduler.RESULT_SUCCESS)
     }
 
@@ -91,7 +107,7 @@ abstract class Changes : Service() {
     private val adapter by lazy {
         object : AbstractThreadedSyncAdapter(applicationContext, true) {
             override fun onPerformSync(account: Account?, extras: Bundle?, authority: String?, provider: ContentProviderClient?, result: SyncResult?) =
-                Background.soon(context)
+                if (Timing(context).rightAway) Background.soon(context) else Unit
         }
     }
 

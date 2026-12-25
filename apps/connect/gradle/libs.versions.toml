@@ -24,10 +24,14 @@ commons-lang = { strictly = "3.18.0" }
 
 [libraries]
 android-desugaring = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "android-desugaring" }
+# These two as in Notify and GoreeCloud UI.
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version = "1.13.0" }
+androidx-browser = { module = "androidx.browser:browser", version = "1.10.0" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidx-annotation" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidx-test-rules" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version = "2.3.0" }
 commons-codec = { module = "commons-codec:commons-codec", version.ref = "commons-codec" }
 dav4jvm = { module = "com.github.bitfireAT:dav4jvm", version = "6.0.1" }
 commons-lang = { module = "org.apache.commons:commons-lang3", version.ref = "commons-lang" }
@@ -52,5 +56,6 @@ slf4j-jdk = { module = "org.slf4j:slf4j-jdk14", version.ref = "slf4j" }
 spotbugs-annotations = { module = "com.github.spotbugs:spotbugs-annotations", version.ref = "spotbugs" }
 
 [plugins]
+android-application = { id = "com.android.application", version.ref = "android-agp" }
 android-library = { id = "com.android.library", version.ref = "android-agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

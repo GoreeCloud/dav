@@ -24,6 +24,9 @@ interface Secrets {
     fun write(name: String, secret: String?)
 }
 
+/** How far the sync of one calendar or address book is. [of] is 0 while that is not known. */
+data class Progress(val address: Url, val done: Int = 0, val of: Int = 0)
+
 /** Whether something could be taken away. */
 enum class Left {
     DONE,
@@ -62,6 +65,11 @@ class Connect(
     fun places(): List<Place> = places.all()
     fun history(): List<Run> = places.history()
     suspend fun conflicts(): List<Conflict> = conflicts.open()
+
+    /** How many events or contacts are on this phone, for everything that is switched on. */
+    fun counts(): Map<Url, Int> = places.all().filter { it.chosen && phone.allowed(it.there.kind) }.associate { it.there.address to phone.count(it.there) }
+
+    fun allowed(kind: RemoteCollection.Kind) = phone.allowed(kind)
 
     /**
      * Starts with a new login, or goes on with a new password for the same person.
@@ -134,7 +142,9 @@ class Connect(
      *
      * @return why not everything got through, or null
      */
-    suspend fun sync(only: Url? = null): Stopped? = alone {
+    suspend fun sync(only: Url? = null): Stopped? = syncAlone(only).also { whenDone?.invoke(it) }
+
+    private suspend fun syncAlone(only: Url?): Stopped? = alone {
         val me = login ?: return@alone null
         if (!phone.joined()) {
             // The person removed the account in Android's own settings, and Android removed everything in it.
@@ -158,10 +168,13 @@ class Connect(
             // Maybe a mistake, so nothing is removed. But changes would go nowhere.
             if (phone.allowed(gone.there.kind))
                 phone.freeze(gone.there)
+        places.reached(true)
         null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        if (Stopped.because(e).why == Stopped.Why.OFFLINE)
+            places.reached(false)
         Stopped.because(e).also { why -> places.all().filter { it.chosen }.forEach { places.note(it.there.address, SyncReport(stopped = why)) } }
     }
 
@@ -169,10 +182,10 @@ class Connect(
         var first: Stopped? = null
         for (place in some.filter { it.chosen && it.shared }) {
             val there = place.there
-            now.value = there.address
+            now.value = Progress(there.address)
             val report = try {
                 if (phone.allowed(there.kind))
-                    phone.with(there) { CollectionSync(there.address, there.open(http), it, conflicts).run() }
+                    phone.with(there) { CollectionSync(there.address, there.open(http), it, conflicts) { done, of -> now.value = Progress(there.address, done, of) }.run() }
                 else
                     SyncReport(stopped = Stopped(Stopped.Why.PERMISSION))
             } catch (e: CancellationException) {
@@ -216,10 +229,14 @@ class Connect(
         private val CONCERNS_ALL = setOf(Stopped.Why.OFFLINE, Stopped.Why.SIGN_IN)
         private val one = Mutex()
 
-        private val now = MutableStateFlow<Url?>(null)
+        private val now = MutableStateFlow<Progress?>(null)
 
         /** What is being synced at this moment. */
-        val syncing: StateFlow<Url?> = now.asStateFlow()
+        val syncing: StateFlow<Progress?> = now.asStateFlow()
+
+        /** Called at the end of every sync, so that the app can show it. Not on the main thread. */
+        @Volatile
+        var whenDone: ((Stopped?) -> Unit)? = null
 
         @Volatile
         internal var here: Connect? = null

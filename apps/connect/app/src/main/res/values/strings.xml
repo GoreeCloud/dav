@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="app_name">DAV Connect</string>
+    <string name="widget_state">State</string>
+    <string name="widget_state_about">Whether your calendar and contacts are up to date</string>
+    <string name="widget_sync">State and sync</string>
+    <string name="widget_sync_about">What came and went today, and a button to sync now</string>
+    <string name="example_title">Up to date</string>
+    <string name="example_ago">2 min ago</string>
+    <string name="example_today">3 events and 1 contact today</string>
+</resources>

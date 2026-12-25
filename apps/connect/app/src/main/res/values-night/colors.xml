@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <color name="brand">#FFB184</color>
+    <color name="page">#151211</color>
+    <color name="icon_tile">#2E1408</color>
+    <color name="icon_ring">#FFD98A</color>
+    <color name="widget_ground">#2A1C14</color>
+    <color name="widget_text">#FFF4EA</color>
+    <color name="widget_soft">#DCB99F</color>
+    <color name="widget_button">#FF7A3D</color>
+    <color name="widget_on_button">#3A1300</color>
+</resources>

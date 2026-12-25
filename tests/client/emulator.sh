@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs the tests of DAV Connect that need a real Android, on an emulator that it starts and removes.
-# Usage: for_connect.py <python> emulator.sh <test.apk>     Needs ANDROID_HOME, and KVM.
+# Usage: for_connect.py <python> emulator.sh <engine-test.apk> [<app.apk> <app-test.apk> <folder for pictures>]
+# Needs ANDROID_HOME, and KVM.
 set -euo pipefail
-apk=$1
 image="system-images;android-36;google_apis;x86_64"
 tools=$ANDROID_HOME/cmdline-tools/latest/bin
 export ANDROID_AVD_HOME; ANDROID_AVD_HOME=$(mktemp -d)
@@ -27,15 +27,28 @@ for uri in content://com.android.calendar/calendars content://com.android.contac
   for _ in $(seq 60); do on shell content query --uri "$uri" 2>&1 | grep -qE '^(Row|No result)' && break; sleep 2; done
 done
 on reverse "tcp:$DAV_TEST_PORT" "tcp:$DAV_TEST_PORT"
-on install -t -g "$apk"
-on logcat -c
-out=$(on shell am instrument -w -r -e dav "$DAV_TEST_PLAIN" \
-  com.goreecloud.dav.connect.engine.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r')
-grep -vE 'INSTRUMENTATION_STATUS: (id|stream|current|numtests)|^$' <<<"$out" || true
-passed=$(grep -cx 'INSTRUMENTATION_STATUS_CODE: 0' <<<"$out" || true)
-wanted=$(grep -m1 -oP 'numtests=\K\d+' <<<"$out" || echo none)
-echo "$passed of $wanted tests on Android passed"
-if [ "$passed" != "$wanted" ] || ! grep -qx 'INSTRUMENTATION_CODE: -1' <<<"$out"; then
-  on logcat -d TestRunner:E AndroidRuntime:E '*:S' | tail -80
-  exit 1
+failed=0
+# Usage: tests <name> <package of the tests>
+tests() {
+  local out passed wanted
+  on logcat -c
+  out=$(on shell am instrument -w -r -e dav "$DAV_TEST_PLAIN" "$2/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
+  grep -vE 'INSTRUMENTATION_STATUS: (id|stream|current|numtests)|^$' <<<"$out" || true
+  passed=$(grep -cx 'INSTRUMENTATION_STATUS_CODE: 0' <<<"$out" || true)
+  wanted=$(grep -m1 -oP 'numtests=\K\d+' <<<"$out" || echo none)
+  echo "$1: $passed of $wanted tests on Android passed"
+  if [ "$passed" != "$wanted" ] || ! grep -qx 'INSTRUMENTATION_CODE: -1' <<<"$out"; then
+    on logcat -d TestRunner:E AndroidRuntime:E '*:S' | tail -80
+    failed=1
+  fi
+}
+on install -t -g "$1"
+tests engine com.goreecloud.dav.connect.engine.test
+if [ $# -gt 1 ]; then
+  on install -t -g "$2"
+  on install -t -g "$3"
+  tests app com.goreecloud.dav.connect.dev.test
+  mkdir -p "$4"
+  on pull /sdcard/Android/data/com.goreecloud.dav.connect.dev/files/pictures/. "$4" >/dev/null || true
 fi
+exit $failed

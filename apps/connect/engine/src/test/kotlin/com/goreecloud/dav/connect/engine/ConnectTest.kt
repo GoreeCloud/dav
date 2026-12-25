@@ -69,6 +69,7 @@ class ConnectTest {
             delay(20)
             return block(here.getOrPut(there.address) { Memory(!there.mayWrite) }).also { atOnce-- }
         }
+        override fun count(there: RemoteCollection) = here[there.address]?.countAll() ?: 0
         override fun unsent(there: RemoteCollection) = here[there.address]?.countDirty() ?: 0
         override suspend fun freeze(there: RemoteCollection) { frozen += there.address }
         override fun remove(there: RemoteCollection) { here -= there.address }
@@ -278,6 +279,9 @@ class ConnectTest {
         assertEquals(listOf(Why.OFFLINE, Why.OFFLINE), listOf(events, other).map { place(it).stopped })
         assertEquals("the last success stays", before, place(events).synced)
         assertEquals("nothing came or went", emptyList<Run>(), connect.history())
+        trouble.none()
+        assertNull(connect.sync())
+        assertEquals("a short break is not worth a word", emptyList<Run>(), connect.history())
     }
 
     @Test
@@ -285,6 +289,46 @@ class ConnectTest {
         connect.places()
         for (name in listOf("at.bitfire.davdroid.resource.remote.CalDavCollection", "at.bitfire.dav4jvm", Logger.GLOBAL_LOGGER_NAME))
             assertFalse(name, Logger.getLogger(name).isLoggable(Level.SEVERE))
+    }
+
+    @Test
+    fun `everyone hears about the end of a sync, and how far it is`() = go {
+        ready(events)
+        val ends = mutableListOf<Why?>()
+        Connect.whenDone = { ends += it?.why }
+        try {
+            offline()
+            connect.sync()
+            trouble.none()
+            val tablet = Memory(false)
+            repeat(25) { tablet.write("Event $it") }
+            server.connect("tablet").use { CollectionSync(events.address, events.open(it), tablet, conflicts).run() }
+            val seen = mutableListOf<Pair<Int, Int>>()
+            server.connect("phone").use { CollectionSync(events.address, events.open(it), calendar, conflicts) { done, of -> seen += done to of }.run() }
+            assertEquals(listOf(0 to 25, 20 to 25), seen)
+            assertEquals(mapOf(events.address to 25), connect.counts())
+            connect.sync()
+            assertEquals(listOf(Why.OFFLINE, null), ends)
+        } finally {
+            Connect.whenDone = null
+        }
+    }
+
+    @Test
+    fun `a long wait for a connection is part of the history`() {
+        var now = Instant.parse("2026-12-25T10:00:00Z")
+        Places(RuntimeEnvironment.getApplication(), null) { now }.use { some ->
+            some.reached(false)
+            now = now.plusSeconds(3 * 3600)
+            some.reached(false)
+            some.reached(true)
+            some.reached(true)
+            assertEquals(listOf(Run(null, now, Counts(), Counts(), 0, 0, java.time.Duration.ofHours(3))), some.history())
+            some.reached(false)
+            now = now.plusSeconds(599)
+            some.reached(true)
+            assertEquals(1, some.history().size)
+        }
     }
 
     @Test

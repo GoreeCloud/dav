@@ -1,0 +1,1 @@
+Unchanged copy of `android/material3-expressive/gc-ui-compose` from [GoreeCloud/gc-ui](https://github.com/GoreeCloud/gc-ui), MIT. `lock.json` records the revision. To update it, copy the module again, renew `lock.json` and run `verify.py`. Change the original, not this copy.

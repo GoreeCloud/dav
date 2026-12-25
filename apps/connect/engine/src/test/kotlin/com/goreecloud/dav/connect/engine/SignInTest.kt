@@ -93,7 +93,7 @@ class SignInTest {
     private fun tokens(refresh: String? = "refresh-1"): String {
         val now = System.currentTimeMillis()
         val built = claims(
-            JWTClaimsSet.Builder().issuer(issuer).subject("person-1").audience("dav-connect-android").claim("azp", "dav-connect-android").claim("nonce", nonce)
+            JWTClaimsSet.Builder().issuer(issuer).subject("person-1").audience("dav-connect-android").claim("azp", "dav-connect-android").claim("nonce", nonce).claim("name", "Alex Morgan")
                 .issueTime(Date(now)).expirationTime(Date(now + 60_000))
         ).build()
         val id = SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), built).apply { sign(RSASSASigner(signing)) }
@@ -116,12 +116,12 @@ class SignInTest {
         val (query, pending) = begin()
         assertEquals(listOf("code", "dav-connect-android", redirect, "S256", "240"),
             listOf("response_type", "client_id", "redirect_uri", "code_challenge_method", "max_age").map(query::get))
-        assertEquals(setOf("openid", "dav.devices.manage"), query["scope"]!!.split(' ').toSet())
+        assertEquals(setOf("openid", "profile", "email", "dav.devices.manage"), query["scope"]!!.split(' ').toSet())
         val restored = PendingSignIn.of(pending.toJson())
         assertEquals("survives the app being closed", pending, restored)
 
         val login = finish(restored)
-        assertEquals(DeviceLogin(server, "anna", "made-up", "phone-0001", Instant.ofEpochSecond(1_830_000_000)), login)
+        assertEquals(DeviceLogin(server, "anna", "made-up", "phone-0001", Instant.ofEpochSecond(1_830_000_000), "Alex Morgan", null, issuer), login)
         assertEquals(login, DeviceLogin.of(login.toJson()))
         assertEquals(listOf("/realms/family/token", "/.goreecloud/devices", "/realms/family/revoke"), asked.map { it.path })
         val (exchange, device, end) = asked

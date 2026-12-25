@@ -34,6 +34,9 @@ interface Phone {
     /** Opens the one that belongs to [there]. Makes it when it is not here yet. */
     suspend fun <R> with(there: RemoteCollection, block: suspend (Items<*>) -> R): R
 
+    /** How many events or contacts are here. */
+    fun count(there: RemoteCollection): Int
+
     /** How many changes the server does not have yet. */
     fun unsent(there: RemoteCollection): Int
 
@@ -113,6 +116,15 @@ class AndroidPhone(private val context: Context) : Phone {
         book(client, account).settings = contentValuesOf(
             ContactsContract.Settings.SHOULD_SYNC to 1, ContactsContract.Settings.UNGROUPED_VISIBLE to 1)
         return account
+    }
+
+    override fun count(there: RemoteCollection): Int = when (there.kind) {
+        RemoteCollection.Kind.EVENTS -> client(CalendarContract.AUTHORITY) { client ->
+            calendar(client, there)?.countEvents("${CalendarContract.Events.ORIGINAL_ID} IS NULL AND ${CalendarContract.Events.DELETED}=0", null) ?: 0
+        }
+        RemoteCollection.Kind.CONTACTS -> client(ContactsContract.AUTHORITY) { client ->
+            account(there)?.let { book(client, it) }?.ab?.countRawContacts("${ContactsContract.RawContacts.DELETED}=0", null) ?: 0
+        }
     }
 
     override fun unsent(there: RemoteCollection): Int = when (there.kind) {
