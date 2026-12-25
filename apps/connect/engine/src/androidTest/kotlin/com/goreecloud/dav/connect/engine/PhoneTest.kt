@@ -49,8 +49,8 @@ class PhoneTest {
     @After
     fun close() = open.reversed().forEach { it.close() }
 
-    private fun account(name: String) = Account(name, context.getString(com.goreecloud.dav.connect.engine.test.R.string.account_type)).also {
-        manager.removeAccountExplicitly(it)
+    /** With a number, because Android removes the contacts of a removed account later. */
+    private fun account(name: String) = Account("$name ${System.nanoTime()}", context.getString(com.goreecloud.dav.connect.engine.test.R.string.account_type)).also {
         assertTrue(manager.addAccountExplicitly(it, null, null))
         open += AutoCloseable { manager.removeAccountExplicitly(it) }
     }
@@ -371,25 +371,6 @@ class PhoneTest {
         } finally {
             resolver.delete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, local), null, null)
         }
-    }
-
-    @Test
-    fun zzPrint() {
-        val (a, _) = books()
-        fun all(what: String) {
-            println(what)
-            for (uri in listOf(RawContacts.CONTENT_URI, Groups.CONTENT_URI))
-                resolver.query(uri, null, null, null, null)!!.use { row ->
-                    while (row.moveToNext())
-                        android.util.Log.e("TestRunner", "$what $uri " + row.columnNames.mapIndexedNotNull { i, n -> runCatching { row.getString(i) }.getOrNull()?.let { "$n=$it" } })
-                }
-        }
-        all("empty")
-        a.write("Aunt", "555-0101")
-        all("written")
-        android.util.Log.e("TestRunner", a.sync().toString())
-        all("synced")
-        error("only prints")
     }
 
     companion object {
