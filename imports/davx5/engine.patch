@@ -1,0 +1,228 @@
+--- a/core/src/main/kotlin/at/bitfire/davdroid/resource/local/LocalAddressBook.kt
++++ b/core/src/main/kotlin/at/bitfire/davdroid/resource/local/LocalAddressBook.kt
+@@ -4,21 +4,13 @@
+ package at.bitfire.davdroid.resource.local
+ 
+ import android.accounts.Account
+-import android.accounts.AccountManager
+ import android.content.ContentValues
+ import android.content.Context
+ import android.provider.ContactsContract
+ import android.provider.ContactsContract.CommonDataKinds.GroupMembership
+ import android.provider.ContactsContract.Groups
+ import android.provider.ContactsContract.RawContacts
+-import androidx.annotation.OpenForTesting
+ import androidx.core.content.contentValuesOf
+-import at.bitfire.davdroid.accounts.AccountId
+-import at.bitfire.davdroid.accounts.AndroidAccountManager
+-import at.bitfire.davdroid.resource.workaround.ContactDirtyVerifier
+-import at.bitfire.davdroid.settings.AccountSettingsFactory
+-import at.bitfire.davdroid.sync.SyncDataType
+-import at.bitfire.davdroid.sync.adapter.SyncFrameworkIntegration
+ import at.bitfire.synctools.mapping.contacts.Contact
+ import at.bitfire.synctools.storage.LocalStorageClient
+ import at.bitfire.synctools.storage.LocalStorageException
+@@ -30,10 +22,6 @@
+ import at.bitfire.synctools.storage.contacts.AndroidGroup
+ import at.bitfire.synctools.storage.contacts.ContactsBatchOperation
+ import at.bitfire.synctools.vcard.GroupMethod
+-import dagger.assisted.Assisted
+-import dagger.assisted.AssistedFactory
+-import dagger.assisted.AssistedInject
+-import dagger.hilt.android.qualifiers.ApplicationContext
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.firstOrNull
+@@ -41,45 +29,27 @@
+ import kotlinx.coroutines.flow.merge
+ import kotlinx.coroutines.withContext
+ import java.io.FileNotFoundException
+-import java.util.Optional
+ import java.util.logging.Logger
+-import kotlin.jvm.optionals.getOrNull
+ 
+ /**
+  * A local address book. Requires its own Android account, because Android manages contacts per
+- * account and there is no such thing as "address books". So, DAVx5 creates a "DAVx5
+- * address book" account for every CardDAV address book.
++ * account and there is no such thing as "address books".
+  *
+- * @param accountId           [AccountId] of the app account which "owns" this address book
+- * @param _addressBookAccount Address book account (not: DAVx5 account) storing the actual Android
+- * contacts. This is the initial value of [addressBookAccount]. However, when the address book is renamed,
+- * the new name will only be available in [addressBookAccount], so usually that one should be used.
+- * @param client            [LocalStorageClient] needed to access and modify the address book
++ * GoreeCloud: gets everything it needs directly. Settings, renaming and the workaround for
++ * Android 7 are left out.
++ *
++ * @param _addressBookAccount   account that stores the actual Android contacts
++ * @param client                [LocalStorageClient] needed to access and modify the address book
+  */
+-@OpenForTesting
+-open class LocalAddressBook @AssistedInject constructor(
+-    @Assisted val accountId: AccountId,
+-    @Assisted _addressBookAccount: Account,
+-    @Assisted client: LocalStorageClient,
+-    @Assisted val groupMethod: GroupMethod,
+-    private val accountSettingsFactory: AccountSettingsFactory,
+-    private val addressBookAccountManager: AddressBookAccountManager,
+-    private val androidAccountManager: AndroidAccountManager,
+-    @ApplicationContext private val context: Context,
+-    internal val dirtyVerifier: Optional<ContactDirtyVerifier>,
+-    private val logger: Logger,
+-    private val syncFramework: SyncFrameworkIntegration
++class LocalAddressBook(
++    context: Context,
++    _addressBookAccount: Account,
++    client: LocalStorageClient,
++    val groupMethod: GroupMethod,
++    override val dbCollectionId: Long? = null
+ ) : LocalCollection<LocalAddress> {
+ 
+-    @AssistedFactory
+-    interface Factory {
+-        fun create(
+-            @Assisted accountId: AccountId,
+-            @Assisted addressBookAccount: Account,
+-            client: LocalStorageClient,
+-            groupMethod: GroupMethod
+-        ): LocalAddressBook
+-    }
++    private val logger = Logger.getLogger(javaClass.name)
+ 
+     internal val ab = AndroidAddressBook(context, _addressBookAccount, client, groupMethod)
+ 
+@@ -88,12 +58,6 @@
+     val includeGroups
+         get() = groupMethod == GroupMethod.GROUP_VCARDS
+ 
+-    override var dbCollectionId: Long?
+-        get() = addressBookAccountManager.getCollectionId(addressBookAccount)
+-        set(id) {
+-            addressBookAccountManager.setCollectionId(addressBookAccount, id)
+-        }
+-
+     override var readOnly: Boolean by ab::readOnly
+ 
+     var settings: ContentValues by ab::settings
+@@ -136,68 +100,6 @@
+             batch.commit()
+         }
+ 
+-    /**
+-     * Renames an address book account and moves the contacts and groups (without making them dirty).
+-     * Does not keep user data of the old account, so these have to be set again.
+-     *
+-     * On success, [addressBookAccount] will be updated to the new account name.
+-     *
+-     * _Note:_ Previously, we had used [AccountManager.renameAccount], but then the contacts can't be moved because there's never
+-     * a moment when both accounts are available.
+-     *
+-     * @param newName   the new account name (account type is taken from [addressBookAccount])
+-     *
+-     * @return whether the account was renamed successfully
+-     */
+-    internal fun renameAccount(newName: String): Boolean {
+-        val oldAccount = addressBookAccount
+-        logger.info("Renaming address book from \"${oldAccount.name}\" to \"$newName\"")
+-
+-        // create new account
+-        val newAccount = Account(newName, oldAccount.type)
+-        if (!androidAccountManager.createAccount(newAccount))
+-            return false
+-
+-        // move contacts and groups to new account
+-        // no explicit account WHERE needed: updateGroups/updateRawContactRows scope via asSyncAdapter(addressBookAccount)
+-        val batch = ContactsBatchOperation(ab.client)
+-        ab.updateGroups(
+-            contentValuesOf(Groups.ACCOUNT_NAME to newAccount.name, Groups.ACCOUNT_TYPE to newAccount.type),
+-            null, null, batch
+-        )
+-        ab.updateRawContactRows(
+-            contentValuesOf(RawContacts.ACCOUNT_NAME to newAccount.name, RawContacts.ACCOUNT_TYPE to newAccount.type),
+-            null, null, batch
+-        )
+-
+-        batch.commit()
+-
+-        // update addressBookAccount
+-        addressBookAccount = newAccount
+-
+-        // delete old account
+-        addressBookAccountManager.delete(oldAccount)
+-
+-        return true
+-    }
+-
+-
+-    /**
+-     * Enables or disables sync on content changes for the address book account based on the current sync
+-     * interval account setting.
+-     */
+-    fun updateSyncFrameworkSettings() {
+-        val accountSettings = accountSettingsFactory.createBlocking(accountId)
+-        val syncInterval = accountSettings.getSyncInterval(SyncDataType.CONTACTS)
+-
+-        // Enable/Disable content triggered syncs for the address book account.
+-        if (syncInterval != null)
+-            syncFramework.enableSyncOnContentChange(addressBookAccount, ContactsContract.AUTHORITY)
+-        else
+-            syncFramework.disableSyncOnContentChange(addressBookAccount, ContactsContract.AUTHORITY)
+-    }
+-
+-
+     /* operations on members (contacts/groups) */
+ 
+     override fun countAll(): Int {
+@@ -390,13 +292,6 @@
+                 changeContactIDs += missingMember.id!!
+             }
+ 
+-            dirtyVerifier.getOrNull()?.let { verifier ->
+-                // workaround for Android 7 which sets DIRTY flag when only meta-data is changed
+-                changeContactIDs
+-                    .map { id -> findContactById(id) }
+-                    .forEach { contact -> verifier.updateHashCode(contact, batch) }
+-            }
+-
+             batch.commit()
+         }
+     }
+--- a/core/src/main/kotlin/at/bitfire/davdroid/resource/local/LocalContact.kt
++++ b/core/src/main/kotlin/at/bitfire/davdroid/resource/local/LocalContact.kt
+@@ -18,7 +18,6 @@
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ import java.util.Optional
+-import kotlin.jvm.optionals.getOrNull
+ 
+ class LocalContact(
+     val localAddressBook: LocalAddressBook,
+@@ -62,8 +61,6 @@
+         values.put(RawContacts.DIRTY, 0)
+ 
+         withContext(Dispatchers.IO) {
+-            // Android 7 workaround
+-            localAddressBook.dirtyVerifier.getOrNull()?.setHashCodeColumn(this@LocalContact, values)
+ 
+             androidContact.update(values)
+         }
+--- a/core/src/main/kotlin/at/bitfire/davdroid/sync/groups/VCard4Strategy.kt
++++ b/core/src/main/kotlin/at/bitfire/davdroid/sync/groups/VCard4Strategy.kt
+@@ -8,7 +8,6 @@
+ import android.os.RemoteException
+ import android.provider.ContactsContract
+ import at.bitfire.davdroid.resource.local.LocalAddressBook
+-import at.bitfire.davdroid.sync.ContactsSyncManager.Companion.disjunct
+ import at.bitfire.synctools.mapping.contacts.Contact
+ import at.bitfire.synctools.storage.BatchOperation
+ import at.bitfire.synctools.storage.LocalStorageException
+@@ -41,7 +40,7 @@
+                     )
+                     val cachedGroups = contact.androidContact.getCachedGroupMemberships()
+                     val currentGroups = contact.androidContact.getGroupMemberships()
+-                    for (groupID in cachedGroups disjunct currentGroups) {
++                    for (groupID in (cachedGroups - currentGroups) + (currentGroups - cachedGroups)) {
+                         logger.fine("Marking group as dirty: $groupID")
+                         batch += BatchOperation.CpoBuilder
+                             .newUpdate(

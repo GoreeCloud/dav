@@ -2,10 +2,10 @@ name: DAV Connect
 
 on:
   pull_request:
-    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+    paths: [apps/connect/**, imports/**, services/**, tests/client/**, ci/**, requirements/**, .github/workflows/connect.yml]
   push:
     branches: [main]
-    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+    paths: [apps/connect/**, imports/**, services/**, tests/client/**, ci/**, requirements/**, .github/workflows/connect.yml]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
   connect:
     name: Connect
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,26 +27,94 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Get the reused part of DAVx5
+          cache: gradle
+          cache-dependency-path: |
+            apps/connect/gradle/**
+            apps/connect/**/*.gradle.kts
+      - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
-      - name: Test it with our changes
+      - name: Prepare the DAV server
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Test it with our changes, and with the real server
         working-directory: apps/connect
         env:
           TZ: America/Chicago # one test needs a zone other than UTC
-        run: ./gradlew --no-daemon :synctools:testDebugUnitTest
+        run: |
+          python3 ../../tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
+            ./gradlew --no-daemon --continue :synctools:testDebugUnitTest :engine:testDebugUnitTest
       - name: Count the tests
         if: always()
         working-directory: apps/connect
         run: |
           python3 - <<'PY'
           import glob, sys, xml.etree.ElementTree as E
-          total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
-          for name in glob.glob("*/build/test-results/**/*.xml", recursive=True):
-              suite = E.parse(name).getroot()
-              for key in total: total[key] += int(suite.get(key))
-              for case in suite.iter("testcase"):
-                  if case.find("failure") is not None or case.find("error") is not None:
-                      print("FAILED", case.get("classname"), case.get("name"))
-          print(total)
-          sys.exit(not total["tests"] or bool(total["failures"] + total["errors"] + total["skipped"]))
+          bad = False
+          for part in ("synctools", "engine"):
+              total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+              for name in glob.glob(f"{part}/build/test-results/**/*.xml", recursive=True):
+                  suite = E.parse(name).getroot()
+                  for key in total: total[key] += int(suite.get(key))
+                  for case in suite.iter("testcase"):
+                      why = case.find("failure") if case.find("failure") is not None else case.find("error")
+                      if why is not None:
+                          print("FAILED", case.get("classname"), case.get("name"))
+                          print("\n".join((why.text or "").splitlines()[:25]))
+              print(part, total)
+              bad |= not total["tests"] or bool(total["failures"] + total["errors"] + total["skipped"])
+          sys.exit(bad)
           PY
+
+  android:
+    name: On Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+          # No cache: this job does not need every library, and only the first one to finish may fill it.
+      - name: Get the reused parts of DAVx5
+        run: imports/davx5/prepare.sh
+      - name: Prepare the DAV server
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Build the tests
+        working-directory: apps/connect
+        run: ./gradlew --no-daemon :engine:assembleDebugAndroidTest
+      - name: Let the emulator use the processor
+        run: sudo chmod 666 /dev/kvm
+      - name: Sync the calendar and contacts of Android with the real server
+        run: |
+          python3 tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
+            tests/client/emulator.sh apps/connect/engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk
+
+  safeguards:
+    name: Safeguards of Connect (${{ matrix.part }})
+    needs: connect # it fills the cache, because the library server refuses many downloads at once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            apps/connect/gradle/**
+            apps/connect/**/*.gradle.kts
+      - name: Get the reused parts of DAVx5
+        run: imports/davx5/prepare.sh
+      - name: Prepare the DAV server
+        run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: Break one safeguard at a time
+        run: python3 tests/client/sabotage_connect.py "$RUNNER_TEMP/dav/test/bin/python" ${{ matrix.part }}

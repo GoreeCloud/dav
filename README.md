@@ -36,7 +36,7 @@ ci/setup.sh .work
 | --- | --- |
 | `services/dav_policy` | Our own code: history, restore, device passwords, permissions, export |
 | `apps/cli` | Two small commands that read test files |
-| `apps/connect` | DAV Connect, the Android app. So far only its reused part |
+| `apps/connect` | DAV Connect, the Android app. So far its sync engine, without screens |
 | `imports/radicale` | How the engine is built from upstream |
 | `imports/davx5` | What DAV Connect reuses from DAVx5, and our changes |
 | `deploy/container` | The development container |
@@ -50,4 +50,4 @@ ci/setup.sh .work
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ---
-Internal document revision: rev.4. Last edited: 2026-12-25T02:06:40Z.
+Internal document revision: rev.5. Last edited: 2026-12-25T11:40:20Z.

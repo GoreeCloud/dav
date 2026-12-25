@@ -1,6 +1,6 @@
 # Third-party software
 
-No third-party source code is stored here, except for the few lines of Radicale that surround our changes in [backend-only.patch](imports/radicale/backend-only.patch) and of DAVx5 in [synctools.patch](imports/davx5/synctools.patch). The setup downloads everything else.
+No third-party source code is stored here, except for the few lines of Radicale that surround our changes in [backend-only.patch](imports/radicale/backend-only.patch) and of DAVx5 in [synctools.patch](imports/davx5/synctools.patch) and [engine.patch](imports/davx5/engine.patch). The setup downloads everything else.
 
 | Software | Version | License | Used for |
 | --- | --- | --- | --- |
@@ -22,14 +22,17 @@ DAV Connect, the Android app, uses these. None is stored here:
 
 | Software | Version | License | Used for |
 | --- | --- | --- | --- |
-| [synctools of DAVx5](https://github.com/bitfireAT/davx5-ose) | 4.5.24.1 | GPL-3.0-only | Events, tasks and contacts on Android |
+| [DAVx5](https://github.com/bitfireAT/davx5-ose): synctools and 23 files of its core | 4.5.24.1 | GPL-3.0-only | Events, tasks and contacts on Android, and talking to the server |
+| [dav4jvm](https://github.com/bitfireAT/dav4jvm) | 6.0.1 | MPL-2.0 | The language of calendar servers |
+| [Ktor client](https://github.com/ktorio/ktor) | 3.6.2 | Apache-2.0 | Connections |
+| [OkHttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | Connections |
 | [OpenTasks contract](https://github.com/dmfs/opentasks), inside synctools | | Apache-2.0 | Tasks |
 | [ical4j](https://github.com/bitfireAT/ical4j) of the DAVx5 authors | 4.5.0-fix1 | BSD-3-Clause | Reads calendar files |
 | [ez-vcard](https://github.com/mangstadt/ez-vcard) | 0.12.2 | BSD-2-Clause | Reads contact files |
 
 The full list of the libraries inside the app follows before its first release.
 
-The licenses come from each package's own metadata and license files, read on December 23 and 24, 2026. All of them allow use together with GPL-3.0-or-later.
+The licenses come from each package's own metadata and license files, read on December 23 to 25, 2026. All of them allow use together with GPL-3.0-or-later.
 
 - **[vdirsyncer](https://github.com/pimutils/vdirsyncer)** 0.21.0 (BSD-3-Clause) and what it needs are used only by one test and are not part of DAV.
 - **Radicale** was made by Guillaume Ayoub, Unrud, Peter Bieringer and others. Its files say "version 3 of the License, or (at your option) any later version". The wheel that we build keeps its license file, `COPYING.md`.
@@ -39,4 +42,4 @@ The licenses come from each package's own metadata and license files, read on De
 This is a careful reading, not legal advice.
 
 ---
-Internal document revision: rev.4. Last edited: 2026-12-25T02:06:40Z.
+Internal document revision: rev.5. Last edited: 2026-12-25T11:40:20Z.
