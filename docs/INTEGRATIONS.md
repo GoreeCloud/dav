@@ -8,7 +8,7 @@ None is connected in real use yet. All six must work, or have a written reason w
 | --- | --- | --- |
 | GoreeCloud UI | Look, layout and accessibility of DAV Admin and Connect | Missing |
 | Mesh | Lets other GoreeCloud apps use DAV through set permissions | Missing |
-| Identity | Says who is signed in. DAV will not make its own accounts | In development. DAV checks its sign-ins by its rules for services, tested with a made-up one. The permission `dav.devices.manage` was approved on December 24, 2026 |
+| Identity | Says who is signed in. DAV will not make its own accounts | In development. DAV checks its sign-ins by its rules for services, and DAV Connect signs people in with it. Both are tested with a made-up one. The permission `dav.devices.manage` was approved on December 24, 2026 |
 | Open Sync | App settings only. DAV itself stays in charge of calendars and contacts | Missing |
 | Wardveil | Receives security events, without personal contents | Missing |
 | GoreeShield | Consent and privacy choices | Missing |
@@ -22,4 +22,4 @@ None is connected in real use yet. All six must work, or have a written reason w
 | GoreeCloud Contacts | Will use DAV through its standard interface | Not started |
 
 ---
-Internal document revision: rev.3. Last edited: 2026-12-24T19:23:43Z.
+Internal document revision: rev.4. Last edited: 2026-12-25T20:16:54Z.

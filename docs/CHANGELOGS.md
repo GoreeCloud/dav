@@ -4,6 +4,12 @@ There is no release yet.
 
 ## December 25, 2026
 
+- **Signing in works inside DAV Connect.** The person signs in with GoreeCloud Identity in the phone's own browser. The app then gets a password for this phone only, keeps it encrypted, and gives the sign-in back. A device password can also be typed in.
+- **It syncs by itself:** every hour, and a few seconds after something changes on the phone. Only calendars and address books that the person chose come to the phone.
+- **Nothing gets lost on the way out.** Turning a calendar off or signing out sends unsent changes first, and stops when that is not possible. A calendar that the server no longer shows stays on the phone, only to read.
+- A phone can check and withdraw its own password at the server, also while Identity is down.
+- The server can tell apps where people sign in, by the standard RFC 9728. This is off until the administrator sets the address.
+- The parts that the app reuses no longer write addresses of events and people into the phone's log.
 - **DAV Connect can sync.** Its engine brings a calendar or an address book of Android and the server to the same state, also after being offline. There are no screens yet, so it cannot be installed.
 - **It never drops a change in silence.** When something changed on two devices, both versions are kept until the person decides: this one, the other one, or both as two events.
 - The engine also notices a deletion that meets a change, a lost answer, and an edit during the sync itself.
@@ -48,4 +54,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.16. Last edited: 2026-12-25T11:40:20Z.
+Internal document revision: rev.17. Last edited: 2026-12-25T20:16:54Z.

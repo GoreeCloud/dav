@@ -154,13 +154,14 @@ class BackgroundTest {
     fun onlyReadingIsMarkedInAndroid() {
         there = listOf(calendar, book)
         ready()
-        writeContact("Aunt")
+        val aunt = writeContact("Aunt")
         assertNull(runBlocking { connect.sync() })
         there = listOf(calendar.copy(mayWrite = false), book.copy(mayWrite = false))
         assertNull(runBlocking { connect.sync() })
         assertEquals("${Calendars.CAL_ACCESS_READ}", one(Calendars.CONTENT_URI, Calendars.CALENDAR_ACCESS_LEVEL, "${Calendars._ID}=$calendarId"))
-        val mine = "${RawContacts.ACCOUNT_NAME}='${bookAccount!!.name}' AND ${RawContacts.ACCOUNT_TYPE}='${bookAccount!!.type}'"
-        fun readOnly() = one(Data.CONTENT_URI, Data.IS_READ_ONLY, mine) == "1"
+        // Android tells nobody about the mark, but it refuses the changes of other apps.
+        fun readOnly() = resolver.update(Data.CONTENT_URI, contentValuesOf(StructuredName.FAMILY_NAME to "Made-up"),
+            "${Data.RAW_CONTACT_ID}=$aunt AND ${Data.MIMETYPE}='${StructuredName.CONTENT_ITEM_TYPE}'", null) == 0
         assertTrue(readOnly())
         there = listOf(calendar, book)
         assertNull(runBlocking { connect.sync() })
