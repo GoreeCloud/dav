@@ -70,6 +70,13 @@ class PrivateLog(logging.Handler):
         print(f"{record.levelname} {record.name}: {text}", file=sys.stderr, flush=True)
 
 
+def use_private_log():
+    logging.basicConfig(level=logging.WARNING, handlers=[PrivateLog()])
+    # Radicale brings a handler of its own.
+    logging.getLogger("radicale").handlers.clear()
+    logging.getLogger("radicale").propagate = True
+
+
 def read_settings(path):
     """Read and check the file. Anything unknown is refused, not ignored."""
     try:
@@ -152,8 +159,16 @@ def behind_https(app):
 
     Without the port an item could not be moved, and without the word "https"
     the engine's profile for Apple devices would ask for no encryption.
+
+    Also give it the path as text. The web server hands over each byte as one
+    character, and the engine would take the two bytes of an "é" for two.
     """
     def call(environ, start_response):
+        try:
+            environ["PATH_INFO"] = environ.get("PATH_INFO", "").encode("latin-1").decode("utf-8")
+        except UnicodeDecodeError:
+            start_response("400 Bad Request", [("Content-Length", "0")])
+            return [b""]
         environ.pop("HTTP_X_SCRIPT_NAME", None)
         environ["SERVER_PORT"] = "443"
         environ["HTTP_X_FORWARDED_PROTO"] = "https"
@@ -192,10 +207,7 @@ def main(arguments):
     if len(arguments) != 1:
         print("usage: python -m services.dav_policy.server SETTINGS", file=sys.stderr)
         return 2
-    logging.basicConfig(level=logging.WARNING, handlers=[PrivateLog()])
-    # Radicale brings a handler of its own.
-    logging.getLogger("radicale").handlers.clear()
-    logging.getLogger("radicale").propagate = True
+    use_private_log()
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

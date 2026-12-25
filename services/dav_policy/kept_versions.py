@@ -39,6 +39,8 @@ class KeptVersions:
         if journal.codec is None or type(days) is not int or not 1 <= days <= 3660:
             raise ValueError("needs an encrypted journal and 1 to 3660 days")
         self._journal, self._days, self._clock = journal, days, clock
+        with closing(journal._connect()) as db, db:
+            db.execute("INSERT OR IGNORE INTO kept_since VALUES (1,0,?)", (clock(),))
 
     def keep(self, changes):
         """Each change is (path of the collection, item name, old item or None, "new", "changed" or "deleted")."""
@@ -71,7 +73,16 @@ class KeptVersions:
             self._end_old(db, self._clock())
 
     def _end_old(self, db, now):
-        db.execute("DELETE FROM kept_versions WHERE at < ?", (now - self._days * DAY,))
+        self._delete(db, "at < ?", (now - self._days * DAY,))
+
+    @staticmethod
+    def _delete(db, which, values):
+        number, at = db.execute(f"SELECT max(number), max(at) FROM kept_versions WHERE {which}", values).fetchone()
+        if number is None:
+            return False
+        db.execute("UPDATE kept_since SET number=max(number,?), at=max(at,?)", (number, at))
+        db.execute(f"DELETE FROM kept_versions WHERE {which}", values)
+        return True
 
     def _make_room(self, db, size, now):
         journal = self._journal
@@ -80,16 +91,42 @@ class KeptVersions:
             if (rows < MAX_ROWS and used + size <= MAX_BYTES
                     and journal._stored_bytes(db) + journal._reserved_bytes(db) + size <= journal.max_stored_bytes):
                 return
-            if not db.execute("DELETE FROM kept_versions WHERE number IN (SELECT number FROM kept_versions "
-                              "WHERE at < ? ORDER BY at, number LIMIT 100)", (now - RECENT,)).rowcount:
+            if not self._delete(db, "number IN (SELECT number FROM kept_versions WHERE at < ? "
+                                    "ORDER BY at, number LIMIT 100)", (now - RECENT,)):
                 raise NotKept("no space")
 
-    def list(self, account, collection, *, limit=100):
+    def list(self, account, collection, *, item=None, limit=100):
         """The latest changes first, without contents."""
         with closing(self._journal._connect()) as db:
-            rows = db.execute("SELECT at, resource, what, revision FROM kept_versions WHERE account=? AND collection=? "
-                              "ORDER BY number DESC LIMIT ?", (account, collection, limit)).fetchall()
-        return [{"at": at, "item": name, "what": what, "old_version": revision} for at, name, what, revision in rows]
+            rows = db.execute("SELECT number, at, resource, what, revision FROM kept_versions WHERE account=? "
+                              "AND collection=? AND (? IS NULL OR resource=?) ORDER BY number DESC LIMIT ?",
+                              (account, collection, item, item, limit)).fetchall()
+        return [dict(zip(("change", "at", "item", "what", "old_version"), row)) for row in rows]
+
+    def first_after(self, account, collection, at):
+        """The number of the first change after this time, or None."""
+        with closing(self._journal._connect()) as db:
+            db.execute("BEGIN")
+            if at < db.execute("SELECT at FROM kept_since").fetchone()[0]:
+                raise ValueError("the history does not go back that far")
+            return db.execute("SELECT min(number) FROM kept_versions WHERE account=? AND collection=? AND at>?",
+                              (account, collection, at)).fetchone()[0]
+
+    def state_before(self, account, collection, number):
+        """Item names with their version just before this change, None for not there.
+
+        Items that did not change since then are not in it.
+        """
+        with closing(self._journal._connect()) as db:
+            db.execute("BEGIN")
+            if number <= db.execute("SELECT number FROM kept_since").fetchone()[0]:
+                raise ValueError("the history does not go back that far")
+            rows = db.execute("SELECT number, resource, revision FROM kept_versions WHERE account=? AND collection=? "
+                              "AND number>=? ORDER BY number DESC", (account, collection, number)).fetchall()
+        if not rows or rows[-1][0] != number:
+            raise ValueError("no such change in this collection")
+        # The oldest of these changes comes last and so decides.
+        return {name: version for _, name, version in rows}
 
 
 def storage_with(history):

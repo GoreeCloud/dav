@@ -5,7 +5,7 @@ Incomplete collection observations never establish resource absence. These
 previews are not write authorization, and no DAV mutation is implemented.
 """
 from dataclasses import dataclass
-from .dav_observation import Observation, _NAME
+from .dav_observation import Observation, _is_item
 from .observation_history import _validate, verify_observation_receipt
 
 
@@ -31,7 +31,7 @@ def preview_observed_restore(journal, current: Observation, *, account, collecti
     The trusted caller supplies the current observation. No payload bytes
     are returned and the journal is not changed.
     """
-    if type(resource) is not str or not _NAME.fullmatch(resource):
+    if not _is_item(resource):
         raise ValueError("invalid fixture resource")
     _validate(journal, current, account, collection)
     current_revision = next((r for r in current.revisions

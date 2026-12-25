@@ -77,11 +77,16 @@ def preview_collection_restore(journal, request, current, *, account, collection
     An item that is missing from the list but not confirmed as deleted makes
     the preview fail. Name an item in leave to restore everything else.
     """
-    leave = _leave(leave)
     _validate(journal, current, account, collection)
     receipt = verify_observation_receipt(journal, account=account, collection=collection, receipt_id=receipt_id)
+    return preview_towards(journal, request, current, {r["resource"]: r["revision"] for r in receipt["resources"]},
+                           receipt_id, leave)
+
+
+def preview_towards(journal, request, current, then, receipt_id, leave=()):
+    """The preview of a restore to these versions, which receipt_id will name."""
+    leave, account, collection = _leave(leave), current.account, current.collection
     now = {r.resource: r.revision for r in current.revisions}
-    then = {r["resource"]: r["revision"] for r in receipt["resources"]}
     steps, unchanged, kept = [], [], [(name, "added_later") for name in now.keys() - then.keys()]
     for name, target in then.items():
         if name in leave:

@@ -141,6 +141,17 @@ class ServerTests(unittest.TestCase):
         self.start()
         self.assertEqual(self.admin("changes", "anna/home"), [])
 
+    def test_items_may_have_any_name_that_apps_use(self):
+        self.start()
+        for name in ("123@example.com.ics", "a b (1).ics", "%C3%89t%C3%A9%20%E2%9C%93.ics"):
+            path = HOME + name.replace(" ", "%20")
+            self.send("PUT", path, EVENT.format(name, "x"), expected=201)
+            self.assertIn(name.replace("@", "%40").replace(" ", "%20").replace("(", "%28").replace(")", "%29"),
+                          self.send("PROPFIND", HOME, expected=207, Depth="1"))
+            self.send("GET", path, expected=200)
+        self.send("GET", HOME + "%C3.ics", expected=400)
+        self.send("GET", HOME + "..%2F..%2Fsecret/x.ics", expected=403)
+
     def test_changes_by_the_administrator_count_at_once(self):
         self.start()
         self.send("GET", HOME, expected=200)
@@ -195,7 +206,7 @@ class ServerTests(unittest.TestCase):
     def test_answers_name_no_software_and_show_no_errors(self):
         self.start()
         self.send("GET", "/", expected=302)
-        self.send("GET", "/anna/%ff", expected=403)
+        self.send("GET", "/anna/%ff", expected=400)
         for path in ("/", HOME, "/anna/../../etc/passwd", "/.web/", "/.goreecloud/devices"):
             connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
             connection.request("GET", path)

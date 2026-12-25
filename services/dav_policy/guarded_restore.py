@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from . import restore_attempts, write_fence
-from .dav_observation import Observation, _ETAG, _LIST_REQUEST, _NAME, _scope, capture_observed, parse_listing
+from .dav_observation import Observation, _ETAG, _LIST_REQUEST, _is_item, _scope, capture_observed, parse_listing
 from .observation_history import _validate, record_observation, verify_observation_receipt
 from .observed_restore import ObservedRestorePreview, revalidate_observed_restore
 from .policy_gate import FixturePolicyGate
@@ -96,7 +96,7 @@ def preview_deleted_restore(journal, request, current: Observation, *, account,
     A listing that leaves an item out proves nothing, because the server can
     skip items that it cannot read. Only a 404 for the item counts.
     """
-    if type(resource) is not str or not _NAME.fullmatch(resource):
+    if not _is_item(resource):
         raise ValueError("invalid fixture resource")
     _validate(journal, current, account, collection)
     receipt = verify_observation_receipt(
@@ -171,7 +171,7 @@ def _apply(gate, request, preview, before, recheck, **who):
 
 def _permit(gate, resource, target, *, account, collection, policy_revision, actor, device, now):
     """Return why the write may not happen, or None and the text to write."""
-    if type(resource) is not str or not _NAME.fullmatch(resource) or resource[-4:] not in _TYPES:
+    if not _is_item(resource) or resource[-4:] not in _TYPES:
         return "unsupported_resource_type", None
     who = dict(account=account, collection=collection, actor=actor, device=device, now=now)
     decision = gate.authorize(revision=policy_revision, action="write", **who)

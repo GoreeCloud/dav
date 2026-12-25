@@ -125,6 +125,11 @@ class RecoveryJournal:
             db.execute("""CREATE INDEX IF NOT EXISTS kept_versions_item
               ON kept_versions(account, collection, resource, revision)""")
             db.execute("CREATE INDEX IF NOT EXISTS kept_versions_at ON kept_versions(at)")
+            # From here on the notes are complete: after this one and this time.
+            db.execute("""CREATE TABLE IF NOT EXISTS kept_since (
+              singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+              number INTEGER NOT NULL, at INTEGER NOT NULL
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS family_policies (
               account TEXT NOT NULL, collection TEXT NOT NULL,
               version INTEGER NOT NULL CHECK(version>0),
