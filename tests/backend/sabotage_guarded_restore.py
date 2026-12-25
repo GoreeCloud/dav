@@ -31,10 +31,13 @@ BACK = "services/dav_policy/going_back.py"
 NAMES = "services/dav_policy/dav_observation.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
-FIRST = {ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
+FIRST = {MODULE: ["guarded_restore", "attempted_restore", "deleted_restore"],
+         ATTEMPTS: ["attempted_restore"], ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
          API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
          BACK: ["going_back"], NAMES: ["going_back"],
          COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
+# These start whole servers. Of the others they come last.
+SLOW = {"server", "snapshot_copy", "going_back"}
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
     "no If-Match": ('else {"HTTP_IF_MATCH": before}', "else {}"),
@@ -241,7 +244,8 @@ def main():
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
             files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
-            files.sort(key=lambda file: file.stem.removeprefix("test_") not in FIRST.get(module, ()))
+            names = {file: file.stem.removeprefix("test_") for file in files}
+            files.sort(key=lambda file: (names[file] not in FIRST.get(module, ()), names[file] in SLOW))
             run = subprocess.run([sys.executable, "-B", "-m", "unittest", "-f", *(str(f.relative_to(copy)) for f in files)],
                                  cwd=copy, capture_output=True, text=True)
         # Only failed tests count. The engine logs lines that start alike.
