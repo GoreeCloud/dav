@@ -318,11 +318,12 @@ class SyncTest {
         a.synced()
         b.calendar.lastSyncState = null
         var reports = 0
-        b.trouble.before = { if (it.method.value == "REPORT" && ++reports == 2) throw IOException("made-up trouble") }
+        b.trouble.before = { if (it.method.value == "REPORT" && ++reports == 3) throw IOException("made-up trouble") }
         val parts = InParts(b.remote)
         b.calendar.items.forEach { it.eTag = "old" }
         b.calendar.forgotten()
         assertEquals(Stopped.Why.OFFLINE, b.sync(parts).stopped?.why)
+        assertEquals("the first part is done", true, b.calendar.lastSyncState?.initialSync)
         b.trouble.none()
         assertNull(b.sync(parts).stopped)
         assertEquals(listOf("1", "2", "3", "4", "5", "6"), b.titles())

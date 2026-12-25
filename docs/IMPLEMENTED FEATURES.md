@@ -22,11 +22,14 @@ Everything below is tested on made-up data only. DAV can run as a server, but it
 | Managing one's devices | Over HTTP and JSON, after a sign-in with GoreeCloud Identity that Identity confirms each time. Creating one needs a sign-in within five minutes, withdrawing does not. A person must first be linked to an account by an administrator. Calendars keep working while Identity is down | No page or app uses it yet. A device password still works after the person's account at Identity was disabled, until an administrator removes the person in DAV |
 | Export | Writes a collection to a checkable ZIP file | Not encrypted. No import |
 | Diagnostics | Counts and states without names or contents | Reads test files only |
+| Sync engine of DAV Connect | Syncs events and contacts of Android with the server, both ways, and catches up after being offline. A change is only sent for the version it was made from. When two devices changed the same item, both versions are kept on the phone, and the person can keep one or both. A settled one stays for a year. Someone who may only read keeps what they wrote, but not in the calendar. The device password goes only to its own server and only over HTTPS | A part of an app: no screens, no sign-in, no syncing in the background yet. No tasks. Tested on an emulator with Android 16, not on a phone. A picture of a contact that is only a link is not shown, but kept |
 | Development container | Runs the whole server without root, with a read-only system and no network. Without settings it does not start. It is checked from the inside and scanned | Not published. HTTPS in front was tested on one computer, not with a phone |
 
 **How it is tested.** 237 tests cover our own rules, and 214 use the real engine. A separate check removes 116 safeguards of restore, access, sign-in, server, copy and history one at a time and makes sure that a test notices each one. It all runs on every change.
 
 **A real calendar app.** vdirsyncer, an independent program, gets an address, a name and a device password. It finds the calendar and the address book by itself and syncs two devices with the running server. New items, changes and deletions arrive, two changes to one item are noticed and neither is lost, a reading device changes nothing, and a withdrawn one gets nothing new.
+
+**DAV Connect.** 120 tests cover the engine, 80 of them from DAVx5. 33 sync with the real server: phones that only exist in memory lose their connection, miss an answer, and change things while a sync is running. 13 more use the real calendar and contacts of Android on an emulator. Another check removes 34 safeguards one at a time, and a test notices each one. The rules that only matter inside Android are not part of that check.
 
 **Power cuts.** A test records every write to a small ext4 disk during three restores. It then rebuilds the disk as after a power cut, at about 300 moments, also with writes that were lost or only partly done. Each time DAV must start, show the collection as it was or as it became, and settle the open note correctly. The first full run, on December 24, 2026, found no problem in 318 cuts. The same test without disk flushes must fail, and it does: 46 and 168 problems. It does not cover other file systems, or a disk that says that data is stored when it is not.
 
@@ -37,4 +40,4 @@ The reviews are by the author, not independent.
 **Known gaps in restore.** The one-step restore uses internals of Radicale 3.9.4, so every engine update needs its tests again. It needs Linux and a file system that can exchange folders; elsewhere it refuses and changes nothing. A permission withdrawn in the instant between the last check and the write does not stop that one write. Late writes were tested with a paused, a repeated and a killed request inside the test setup, not yet over a real network.
 
 ---
-Internal document revision: rev.15. Last edited: 2026-12-25T00:11:27Z.
+Internal document revision: rev.16. Last edited: 2026-12-25T11:40:20Z.

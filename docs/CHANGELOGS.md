@@ -2,6 +2,12 @@
 
 There is no release yet.
 
+## December 25, 2026
+
+- **DAV Connect can sync.** Its engine brings a calendar or an address book of Android and the server to the same state, also after being offline. There are no screens yet, so it cannot be installed.
+- **It never drops a change in silence.** When something changed on two devices, both versions are kept until the person decides: this one, the other one, or both as two events.
+- The engine also notices a deletion that meets a change, a lost answer, and an edit during the sync itself.
+
 ## December 24, 2026
 
 - **DAV Connect has started.** The part of DAVx5 that the Android app reuses is built and tested here, with our fix for events with unusual time zone names.
@@ -42,4 +48,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.15. Last edited: 2026-12-25T02:06:40Z.
+Internal document revision: rev.16. Last edited: 2026-12-25T11:40:20Z.
