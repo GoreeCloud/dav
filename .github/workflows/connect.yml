@@ -27,6 +27,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+          cache-dependency-path: apps/connect/gradle/**
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
@@ -72,6 +74,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+          cache-dependency-path: apps/connect/gradle/**
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
@@ -88,6 +92,7 @@ jobs:
 
   safeguards:
     name: Safeguards of Connect (${{ matrix.part }})
+    needs: connect # it fills the cache, because the library server refuses many downloads at once
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -102,6 +107,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+          cache-dependency-path: apps/connect/gradle/**
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server

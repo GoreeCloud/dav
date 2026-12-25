@@ -319,7 +319,7 @@ class SyncTest {
         assertEquals(SyncReport(), b.sync())
     }
 
-    @Test
+    @Test(timeout = 60_000)
     fun `a list that never ends is given up`() {
         together("1", "2", "3")
         b.calendar.lastSyncState = null
