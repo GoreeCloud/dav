@@ -149,6 +149,9 @@ class GalleryTest {
         for (dark in listOf(false, true)) {
             instrumentation.uiAutomation.executeShellCommand("cmd uimode night ${if (dark) "yes" else "no"}").close()
             Thread.sleep(1_500)
+            // Android starts the screen again when night falls, so take the new one.
+            instrumentation.runOnMainSync { activity.finish() }
+            activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
             instrumentation.runOnMainSync {
                 val night = android.content.res.Configuration(activity.resources.configuration).apply {
                     uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or if (dark) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO

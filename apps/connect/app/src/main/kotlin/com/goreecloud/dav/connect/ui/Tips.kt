@@ -97,7 +97,7 @@ fun TipOver(number: Int, spots: Spots, onNext: () -> Unit, onStop: () -> Unit) {
         val end = if (hole == null) 0f else if (below) hole.bottom + reach else hole.top - reach
         val across = hole?.let { if (tip.spot == Spot.SWITCH) it.right - with(d) { 42.dp.toPx() } else it.center.x } ?: 0f
         Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-            drawRect(Night.copy(alpha = 0.985f))
+            drawRect(Night.copy(alpha = 0.99f))
             if (hole != null) {
                 val round = if (tip.spot == Spot.RING) hole.width / 2 else 20.dp.toPx()
                 drawRoundRect(Color.Black, hole.topLeft, hole.size, CornerRadius(round), blendMode = BlendMode.Clear)

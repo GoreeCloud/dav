@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +59,9 @@ private fun StepTop(step: Int, onBack: (() -> Unit)?, picture: DrawScope.(Offset
         picture(center)
     }) {
         if (onBack != null) BackButton(onBack, Modifier.statusBarsPadding().padding(start = 24.dp, top = 4.dp), p.onHero)
-        Words("Step $step of 3", 14, 20, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 14.dp, end = 24.dp), p.onHero, FontWeight.SemiBold)
+        // With very large text it would lie on the ring, and the ring says the same.
+        val size = (14 / (LocalDensity.current.fontScale / 1.2f).coerceAtLeast(1f)).toInt()
+        Words("Step $step of 3", size, size + 6, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 14.dp, end = 24.dp), p.onHero, FontWeight.SemiBold)
     }
 }
 
