@@ -27,10 +27,13 @@ ADMIN = "services/dav_policy/admin.py"
 COPY = "services/dav_policy/snapshot_copy.py"
 GATE = "services/dav_policy/policy_gate.py"
 KEPT = "services/dav_policy/kept_versions.py"
+BACK = "services/dav_policy/going_back.py"
+NAMES = "services/dav_policy/dav_observation.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
-         API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions"],
+         API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
+         BACK: ["going_back"], NAMES: ["going_back"],
          COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # Name of what is taken away: (file if not MODULE, code, broken code).
 CASES = {
@@ -190,6 +193,17 @@ CASES = {
 """, ""),
     "a restore leaves no trace of what it replaces": (ENGINE, 'if history := getattr(self._storage, "kept_versions", None):', "if history := None:"),
     "a full history ends as a server error": (ENGINE, "        except NotKept as problem:", "        except ZeroDivisionError as problem:"),
+    "going back needs no code": (BACK, "        if code != right:", "        if False:"),
+    "looking at a preview writes": (BACK, "        right = sha256(repr(preview)", "        prepare()\n        right = sha256(repr(preview)"),
+    "a restore that did not end is overlooked": (
+        BACK, "for attempt in restore_attempts.open_attempts(self._site.journal, **scope):", "for attempt in ():"),
+    "a gap in the history is overlooked": (
+        KEPT, 'if number <= db.execute("SELECT number FROM kept_since").fetchone()[0]:', "if False:"),
+    "a time before the history counts": (KEPT, 'if at < db.execute("SELECT at FROM kept_since").fetchone()[0]:', "if False:"),
+    "a later change decides about the past": (
+        KEPT, "return {name: version for _, name, version in rows}", "return {name: version for _, name, version in rows[::-1]}"),
+    "names with accents arrive garbled": (SERVER, '.encode("latin-1").decode("utf-8")', ""),
+    "an item name leads to another folder": (NAMES, 'return "/" not in name and', "return"),
     "a copy of the data carries its key": (ADMIN, "    if data.resolve() in key.resolve().parents:", "    if False:"),
     "preparing replaces a key": (ADMIN, "os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW", "os.O_CREAT | os.O_NOFOLLOW"),
     "a copy does not wait for a change": (COPY, '        with site.engine._storage.acquire_lock("r"):', "        if True:"),
@@ -225,7 +239,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "kept_versions", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             files.sort(key=lambda file: file.stem.removeprefix("test_") not in FIRST.get(module, ()))
             run = subprocess.run([sys.executable, "-B", "-m", "unittest", "-f", *(str(f.relative_to(copy)) for f in files)],

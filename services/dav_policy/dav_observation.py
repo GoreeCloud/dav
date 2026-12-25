@@ -9,15 +9,18 @@ from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
 import re
+from urllib.parse import unquote
 
 from defusedxml import ElementTree as XML
 from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 
+from .identifiers import validate_identifier
 from .recovery import Revision, MAX_COLLECTION_BYTES, MAX_ITEMS, MAX_PAYLOAD
 
 _LIST_REQUEST = '<D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getetag/></D:prop></D:propfind>'
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+# For accounts and collections. Apps name the items: see _is_item.
 _ETAG = re.compile(r'"[0-9a-f]{64}"')
 _D = "{DAV:}"
 _MAX_XML = 8 * 1024 * 1024
@@ -35,6 +38,15 @@ class Observation:
         return dict(account=self.account, collection=self.collection,
                     generation=self.generation, complete=False,
                     resources={r.resource:r.revision for r in self.revisions})
+
+
+def _is_item(name):
+    """A file name that the engine accepts, such as "123@example.com.ics"."""
+    try:
+        validate_identifier(name)
+    except ValueError:
+        return False
+    return "/" not in name and name[0] != "." and name[-1] != "~" and len(name.encode()) <= 255
 
 
 def _scope(account, collection):
@@ -65,7 +77,10 @@ def parse_listing(body, path):
         stats = response.findall(_D+"propstat")
         if len(hrefs)!=1 or len(stats)!=1 or response.find(_D+"status") is not None:
             raise ValueError("unexpected fixture response")
-        href = hrefs[0].text or ""
+        try:
+            href = unquote(hrefs[0].text or "", errors="strict")
+        except UnicodeDecodeError:
+            raise ValueError("invalid fixture resource response") from None
         status = stats[0].findtext(_D+"status", "")
         if status.split()[1:2] != ["200"]:
             raise ValueError("incomplete fixture properties")
@@ -83,7 +98,7 @@ def parse_listing(body, path):
             generation = etag
             continue
         name = href.removeprefix(path)
-        if (not href.startswith(path) or not _NAME.fullmatch(name)
+        if (not href.startswith(path) or not _is_item(name)
                 or len(kinds[0]) or name in rows or len(rows)>=MAX_ITEMS):
             raise ValueError("invalid fixture resource response")
         rows[name] = etag

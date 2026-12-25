@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import json
 from hashlib import sha256
 
-from .dav_observation import Observation, _scope, _NAME, _ETAG
+from .dav_observation import Observation, _is_item, _scope, _ETAG
 from .encrypted_recovery import FixturePayloadCodec
 from .recovery import RecoveryJournal, Revision, MAX_COLLECTION_BYTES, MAX_ITEMS, MAX_PAYLOAD
 
@@ -51,8 +51,7 @@ def _validate(journal, observation, account, collection):
     total = 0
     for revision in observation.revisions:
         if (type(revision) is not Revision
-                or type(revision.resource) is not str
-                or not _NAME.fullmatch(revision.resource)
+                or not _is_item(revision.resource)
                 or revision.resource in seen
                 or type(revision.revision) is not str
                 or not _ETAG.fullmatch(revision.revision)
@@ -112,7 +111,7 @@ def verify_observation_receipt(journal, *, account, collection, receipt_id):
             total = 0
             for row in rows:
                 name, version = row["resource"], row["revision"]
-                if (type(name) is not str or not _NAME.fullmatch(name)
+                if (not _is_item(name)
                         or type(version) is not str or not _ETAG.fullmatch(version)):
                     raise ValueError("invalid fixture receipt")
                 data = journal._recover_in(db, account, collection, name, version)

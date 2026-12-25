@@ -9,7 +9,12 @@
     withdraw PERSON OWNER/NAME [--device NAME]
     link PERSON ISSUER SUBJECT                  let someone at Identity use an account
     unlink ISSUER SUBJECT
-    changes OWNER/NAME                          the latest hundred, without contents
+    changes OWNER/NAME [--item NAME]            the latest hundred
+    go-back OWNER/NAME --change N | --at TIME [--item NAME] [--do CODE]
+                                                as it was just before that change, or at that
+                                                time, such as 2026-12-24T18:00-06:00. Without
+                                                a code it only shows what would happen
+    undo OWNER/NAME RUN [--do CODE]             the same for taking a go-back back
     devices                                     list all device passwords
     add-device PERSON NAME read|full [--days N] make one and show it once
     withdraw-device ID
@@ -23,7 +28,7 @@ server runs. Whoever can run this may do everything with DAV: it needs the
 same user account and the key file.
 """
 import argparse
-from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -33,8 +38,9 @@ import time
 
 from . import snapshot_copy
 from .device_keys import FULL, READ
+from .going_back import GoingBack
 from .privacy import PERSON, Grant
-from .server import BadSettings, Site, read_key, read_settings
+from .server import BadSettings, Site, read_key, read_settings, use_private_log
 
 _ALLOW = {"read": READ, "write": FULL - {"delete"}, "full": FULL}
 _TAGS = {"calendar": "VCALENDAR", "contacts": "VADDRESSBOOK"}
@@ -52,6 +58,13 @@ def _days(text):
     if not 1 <= days <= 3660:
         raise argparse.ArgumentTypeError("use 1 to 3660 days")
     return days
+
+
+def _moment(text):
+    when = datetime.fromisoformat(text)
+    if when.tzinfo is None:
+        raise argparse.ArgumentTypeError("say how far the time is from UTC, such as 2026-12-24T18:00-06:00")
+    return int(when.timestamp())
 
 
 def _parser():
@@ -75,7 +88,9 @@ def _parser():
     command("link", ("person", plain), ("issuer", plain), ("subject", plain))
     command("unlink", ("issuer", plain), ("subject", plain))
     command("devices")
-    command("changes", ("place", place))
+    command("changes", ("place", place), ("--item", plain))
+    command("go-back", ("place", place), ("--change", {"type": int}), ("--at", {"type": _moment}), ("--item", plain), ("--do", plain))
+    command("undo", ("place", place), ("run", plain), ("--do", plain))
     command("add-device", ("person", plain), ("name", plain), ("access", {"choices": ["full", "read"]}), days=366)
     command("withdraw-device", ("id", plain))
     command("remove-person", ("person", plain))
@@ -142,7 +157,19 @@ def run(settings, given, *, now):
         site.people.unlink(given.issuer, given.subject)
         return {"unlinked": True}
     if given.command == "changes":
-        return site.history.list(*given.place)
+        return [c | {"at": datetime.fromtimestamp(c["at"], timezone.utc).isoformat()}
+                for c in site.history.list(*given.place, item=given.item)]
+    if given.command == "undo":
+        with GoingBack(site, now=now) as back:
+            return back.undo(*given.place, given.run, code=given.do)
+    if given.command == "go-back":
+        if (given.change is None) == (given.at is None):
+            raise ValueError("use either --change or --at")
+        before = given.change if given.at is None else site.history.first_after(*given.place, given.at)
+        if before is None:
+            return {"would": [], "stays": [], "nothing_changed_since_then": True}
+        with GoingBack(site, now=now) as back:
+            return back.go(*given.place, before, item=given.item, code=given.do)
     if given.command == "devices":
         return _devices(site, now)
     if given.command == "remove-person":
@@ -162,6 +189,7 @@ def run(settings, given, *, now):
 def main(arguments):
     given = _parser().parse_args(arguments)
     os.umask(0o077)
+    use_private_log()
     try:
         answer = run(read_settings(given.settings), given, now=int(time.time()))
     except (BadSettings, ValueError, KeyError, OSError) as problem:
