@@ -507,7 +507,12 @@ class SyncTest {
         assertThrows(IllegalArgumentException::class.java) { connect(Url("http://dav.example/"), "anna", "secret") }
         val sent = mutableListOf<String?>()
         val http = connect(Url("https://127.0.0.1:${server.url.port}/"), "anna", "secret") {
-            install(Trouble().apply { before = { sent += it.headers["Authorization"] } }.plugin)
+            install(Trouble().apply {
+                before = {
+                    sent += it.headers["Authorization"]
+                    throw IOException("far enough")
+                }
+            }.plugin)
         }
         val port = server.url.port
         for (other in listOf("http://127.0.0.1:$port/", "https://localhost:$port/", "https://127.0.0.1:1/", "https://127.0.0.1:$port/"))

@@ -25,7 +25,7 @@ CASES = {
     "a conflict is not kept": (
         SYNC, "        conflicts.notice(Conflict(address.toString(), name, kind, mine, theirs?.content, theirs?.eTag))\n", ""),
     "our own upload counts as a conflict": (
-        SYNC, "theirs != null && sameContent(out.text, theirs.content) ->", "false && theirs != null ->"),
+        SYNC, "theirs != null && sameContent(out.text, theirs.content) ->", "theirs != null && name.isEmpty() ->"),
     "a conflict replaces what is being written": (SYNC, "            items.changedSince(item, out) -> Unit\n", ""),
     "a download replaces what is being written": (SYNC, "item != null && items.changedHere(item)", "false"),
     "a deletion there replaces what is being written": (SYNC, "item != null && !items.changedHere(item)", "item != null"),
@@ -61,18 +61,26 @@ CASES = {
 }
 
 
-def passes(python):
+def failures(python):
+    # First only the compiler: code that does not compile proves nothing.
+    done = subprocess.run(["./gradlew", "--quiet", ":engine:compileDebugKotlin"], cwd=CONNECT, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit("it does not compile:\n" + (done.stdout + done.stderr)[-3000:])
     done = subprocess.run(
         [sys.executable, str(CLIENT / "for_connect.py"), python, "./gradlew", "--quiet", ":engine:testDebugUnitTest",
          "--tests", "com.goreecloud.*"], cwd=CONNECT, capture_output=True, text=True)
-    return done.returncode == 0, done.stdout + done.stderr
+    said = done.stdout + done.stderr
+    failed = [line.strip() for line in said.splitlines() if line.rstrip().endswith("FAILED") and " > " in line]
+    if done.returncode and not failed:
+        raise SystemExit("the tests did not run:\n" + said[-4000:])
+    return failed
 
 
 def main(python, part="1/1"):
     number, of = map(int, part.split("/"))
-    good, said = passes(python)
-    if not good:
-        raise SystemExit("the tests fail before anything is broken:\n" + said[-4000:])
+    failed = failures(python)
+    if failed:
+        raise SystemExit("\n".join(["tests fail before anything is broken:", *failed]))
     missed = []
     for i, (name, (file, old, new)) in enumerate(CASES.items()):
         path = CODE / f"{file}.kt"
@@ -83,13 +91,12 @@ def main(python, part="1/1"):
             continue
         path.write_text(text.replace(old, new))
         try:
-            good, said = passes(python)
+            print("breaking:", name, flush=True)
+            failed = failures(python)
         finally:
             path.write_text(text)
-        if "Compilation error" in said:
-            raise SystemExit(f"{name}: does not compile\n{said[-3000:]}")
-        print("MISSED" if good else "noticed", "-", name, flush=True)
-        missed += [name] * good
+        print(f"  noticed by {len(failed)}: {failed[0]}" if failed else "  MISSED", flush=True)
+        missed += [name] * (not failed)
     print(f"{len(missed)} missed")
     return bool(missed)
 
