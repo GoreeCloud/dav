@@ -40,7 +40,7 @@ jobs:
         env:
           TZ: America/Chicago # one test needs a zone other than UTC
         run: |
-          python3 ../../tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
+          ../../ci/patient.sh python3 ../../tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
             ./gradlew --no-daemon --continue :synctools:testDebugUnitTest :engine:testDebugUnitTest
       - name: Count the tests
         if: always()
@@ -83,7 +83,7 @@ jobs:
         run: ci/setup.sh "$RUNNER_TEMP/dav"
       - name: Build the tests
         working-directory: apps/connect
-        run: ./gradlew --no-daemon :engine:assembleDebugAndroidTest
+        run: ../../ci/patient.sh ./gradlew --no-daemon :engine:assembleDebugAndroidTest
       - name: Let the emulator use the processor
         run: sudo chmod 666 /dev/kvm
       - name: Sync the calendar and contacts of Android with the real server
@@ -117,4 +117,4 @@ jobs:
       - name: Prepare the DAV server
         run: ci/setup.sh "$RUNNER_TEMP/dav"
       - name: Break one safeguard at a time
-        run: python3 tests/client/sabotage_connect.py "$RUNNER_TEMP/dav/test/bin/python" ${{ matrix.part }}
+        run: ci/patient.sh python3 tests/client/sabotage_connect.py "$RUNNER_TEMP/dav/test/bin/python" ${{ matrix.part }}
