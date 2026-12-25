@@ -36,16 +36,18 @@ ci/setup.sh .work
 | --- | --- |
 | `services/dav_policy` | Our own code: history, restore, device passwords, permissions, export |
 | `apps/cli` | Two small commands that read test files |
+| `apps/connect` | DAV Connect, the Android app. So far only its reused part |
 | `imports/radicale` | How the engine is built from upstream |
+| `imports/davx5` | What DAV Connect reuses from DAVx5, and our changes |
 | `deploy/container` | The development container |
 | `tests` | Tests. Those in `tests/backend` use the real engine |
 | `docs` | Changes, features, plans and integrations |
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). It fits the engine, which has the same license. Other parts keep their own licenses, listed in [THIRD-PARTY.md](THIRD-PARTY.md). The icon is GoreeCloud artwork and is not covered by this license.
+[GPL-3.0-or-later](LICENSE). It fits the engine, which has the same license. DAV Connect, in `apps/connect` and `imports/davx5`, is GPL-3.0-only, because it reuses a part of DAVx5. Other parts keep their own licenses, listed in [THIRD-PARTY.md](THIRD-PARTY.md). The icon is GoreeCloud artwork and is not covered by this license.
 
 Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ---
-Internal document revision: rev.3. Last edited: 2026-12-24T13:51:31Z.
+Internal document revision: rev.4. Last edited: 2026-12-25T02:06:40Z.

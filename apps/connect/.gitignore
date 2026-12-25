@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# From imports/davx5/prepare.sh
+/synctools/

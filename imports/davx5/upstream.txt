@@ -1,0 +1,3 @@
+repository=https://github.com/bitfireAT/davx5-ose
+tag=v4.5.24.1-ose
+revision=db126a24ae203219e0f674c652c0c91bffd60c8b
