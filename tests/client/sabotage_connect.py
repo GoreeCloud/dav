@@ -15,7 +15,7 @@ CLIENT = Path(__file__).resolve().parent
 CONNECT = CLIENT.parents[1] / "apps/connect"
 CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
 RESULTS = CONNECT / "engine/build/test-results/testDebugUnitTest"
-SYNC, KEEP, TEXT, SERVER, SIGN = "CollectionSync", "Conflicts", "Text", "Server", "SignIn"
+SYNC, KEEP, TEXT, SERVER, SIGN, APP, PLACES = "CollectionSync", "Conflicts", "Text", "Server", "SignIn", "Connect", "Places"
 # Name of what is taken away: (file, code, broken code).
 CASES = {
     "a change is sent whatever version is there": (
@@ -72,6 +72,24 @@ CASES = {
               "            .validate(granted.idToken, Nonce(pending.nonce))\n", ""),
     "the sign-in stays open": (SIGN, "refresh ?: access", 'com.nimbusds.oauth2.sdk.token.BearerAccessToken("x")'),
     "the password shows up in reports": (SIGN, 'toString() = "DeviceLogin(redacted)"', 'toString() = "DeviceLogin($password)"'),
+    "everything is synced without being chosen": (APP, "some.filter { it.chosen && it.shared }", "some.filter { it.shared }"),
+    "what is no longer shared is synced": (APP, "some.filter { it.chosen && it.shared }", "some.filter { it.chosen }"),
+    "what is no longer shared can be changed": (APP, "                phone.freeze(gone.there)\n", "                Unit\n"),
+    "turning off drops unsent changes": (APP, "!evenUnsent && !allSent(listOf(place))", "false"),
+    "signing out drops unsent changes": (APP, "!allSent(chosen) || ", ""),
+    "signing out drops conflicts": (APP, " || conflicts.open().isNotEmpty()", ""),
+    "a password that still works is not mentioned": (APP, "                return@alone Left.OFFLINE\n", "                Unit\n"),
+    "something stays after signing out": (APP, "        conflicts.forget()\n", ""),
+    "the login stays after signing out": (APP, "        secrets.write(LOGIN, null)\n", ""),
+    "someone else takes over the calendars": (APP, "old.server != new.server || old.user != new.user", "false"),
+    "a removed account comes back": (APP, "if (!phone.joined())", "if (false)"),
+    "an old password stays usable": (APP, "            quietly { withdraw(old) }\n", "            Unit\n"),
+    "one broken calendar stops all": (APP, "if (report.stopped?.why in CONCERNS_ALL)", "if (report.stopped != null)"),
+    "calendars are read without permission": (APP, "                if (phone.allowed(there.kind))\n                    phone.with", "                if (true)\n                    phone.with"),
+    "two syncs meet": (APP, "one.withLock { withContext(Dispatchers.IO) { block() } }", "withContext(Dispatchers.IO) { block() }"),
+    "names go to the phone's log": (APP, '        Logger.getLogger("").level = Level.OFF\n', ""),
+    "history never ends": (PLACES, '"at < ?"', '"at < 0*?"'),
+    "a new calendar is chosen by itself": (PLACES, "chosen INTEGER NOT NULL DEFAULT 0", "chosen INTEGER NOT NULL DEFAULT 1"),
     "signing out leaves the password usable": (SIGN, 'own("DELETE", ', 'own("GET", '),
 }
 

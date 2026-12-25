@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PLACES = 40
+PLACES = 70
 FILL = """
 import contextlib, io, json, sys
 from services.dav_policy import admin

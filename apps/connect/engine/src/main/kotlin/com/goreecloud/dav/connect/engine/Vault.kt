@@ -18,12 +18,12 @@ import javax.crypto.spec.GCMParameterSpec
  * Keeps small secrets in files that only this app can read, encrypted with a key that never leaves the
  * phone's own key store. They are not part of a backup.
  */
-class Vault(context: Context) {
+class Vault(context: Context) : Secrets {
     private val folder = File(context.noBackupFilesDir, "vault")
 
     /** Null when there is none, or when it can no longer be opened, such as after the key store was reset. */
     @Synchronized
-    fun read(name: String): String? = try {
+    override fun read(name: String): String? = try {
         val stored = file(name).readFully()
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, stored, 0, IV))
@@ -38,7 +38,7 @@ class Vault(context: Context) {
     }
 
     @Synchronized
-    fun write(name: String, secret: String?) {
+    override fun write(name: String, secret: String?) {
         val file = file(name)
         if (secret == null)
             return file.delete()

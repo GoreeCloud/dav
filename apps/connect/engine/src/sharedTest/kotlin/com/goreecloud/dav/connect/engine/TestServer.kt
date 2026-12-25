@@ -24,8 +24,10 @@ class TestServer(about: String) {
         return RemoteCollection(Url("${url}anna/$letter$number/"), kind, "Test $number", null, mayWrite = true)
     }
 
-    fun connect(device: String, trouble: Trouble = Trouble()): HttpClient =
-        connect(url, about.getString("user"), about.getString(device)) { install(trouble.plugin) }
+    fun word(device: String): String = about.getString(device)
+
+    fun connect(device: String, trouble: Trouble = Trouble(), word: String = word(device)): HttpClient =
+        connect(url, about.getString("user"), word) { install(trouble.plugin) }
 }
 
 /** Things that go wrong on the way, or happen in between. */

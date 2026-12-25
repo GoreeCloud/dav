@@ -39,7 +39,7 @@ import java.util.Base64
 
 /** Why a sync ended early. */
 data class Stopped(val why: Why, val tryAgain: Instant? = null, val cause: Throwable? = null) {
-    enum class Why { OFFLINE, SIGN_IN, NOT_ALLOWED, GONE, SERVER, PHONE }
+    enum class Why { OFFLINE, SIGN_IN, NOT_ALLOWED, GONE, SERVER, PHONE, PERMISSION }
 
     companion object {
         fun because(e: Throwable): Stopped = when (e) {

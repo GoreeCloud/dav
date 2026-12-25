@@ -48,6 +48,9 @@ interface Conflicts {
     suspend fun update(conflict: Conflict)
 
     suspend fun settle(conflict: Conflict, choice: Choice)
+
+    /** Also the settled ones. */
+    suspend fun forget()
 }
 
 /** Carries out what the person decided. The next sync brings the result into the calendar. */
@@ -138,6 +141,10 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
             put("choice", choice.name)
         })
         writableDatabase.delete("conflict", "settled < ?", arrayOf(now().minus(KEPT).toEpochMilli().toString()))
+    }
+
+    override suspend fun forget() {
+        writableDatabase.delete("conflict", null, null)
     }
 
     private fun change(conflict: Conflict, values: ContentValues) =
