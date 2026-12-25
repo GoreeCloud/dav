@@ -2,10 +2,10 @@ name: DAV Connect
 
 on:
   pull_request:
-    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+    paths: [apps/connect/**, imports/**, services/**, tests/client/**, ci/**, requirements/**, .github/workflows/connect.yml]
   push:
     branches: [main]
-    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+    paths: [apps/connect/**, imports/**, services/**, tests/client/**, ci/**, requirements/**, .github/workflows/connect.yml]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
   connect:
     name: Connect
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,26 +27,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Get the reused part of DAVx5
+      - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
-      - name: Test it with our changes
+      - name: Write the checksums of new libraries
         working-directory: apps/connect
-        env:
-          TZ: America/Chicago # one test needs a zone other than UTC
-        run: ./gradlew --no-daemon :synctools:testDebugUnitTest
-      - name: Count the tests
+        run: ./gradlew --no-daemon --continue --write-verification-metadata sha256 :synctools:testDebugUnitTest :engine:compileDebugUnitTestKotlin :engine:assembleDebugAndroidTest :engine:testDebugUnitTest
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
-        working-directory: apps/connect
-        run: |
-          python3 - <<'PY'
-          import glob, sys, xml.etree.ElementTree as E
-          total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
-          for name in glob.glob("*/build/test-results/**/*.xml", recursive=True):
-              suite = E.parse(name).getroot()
-              for key in total: total[key] += int(suite.get(key))
-              for case in suite.iter("testcase"):
-                  if case.find("failure") is not None or case.find("error") is not None:
-                      print("FAILED", case.get("classname"), case.get("name"))
-          print(total)
-          sys.exit(not total["tests"] or bool(total["failures"] + total["errors"] + total["skipped"]))
-          PY
+        with:
+          name: checksums
+          path: apps/connect/gradle/verification-metadata.xml

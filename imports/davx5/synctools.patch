@@ -360,3 +360,59 @@ index f5f07bf..457af79 100644
      @Test
      fun `systemTzId with exact match`() {
          val result = DatePropertyTzMapper.systemTzId("Europe/Vienna")
+--- a/synctools/src/main/kotlin/at/bitfire/synctools/mapping/contacts/ContactReader.kt
++++ b/synctools/src/main/kotlin/at/bitfire/synctools/mapping/contacts/ContactReader.kt
+@@ -295,8 +295,11 @@
+                     }
+                 }
+ 
+-                is Photo ->
++                is Photo -> {
+                     c.photo = c.photo ?: getPhotoBytes(prop)
++                    // A picture that is only a link and was not downloaded stays in the vCard.
++                    remove = prop.data != null || c.photo != null
++                }
+ 
+                 // drop large binary properties because of potential OutOfMemory / TransactionTooLarge exceptions
+                 is Logo -> {
+--- a/synctools/src/main/kotlin/at/bitfire/synctools/mapping/contacts/ContactWriter.kt
++++ b/synctools/src/main/kotlin/at/bitfire/synctools/mapping/contacts/ContactWriter.kt
+@@ -107,7 +107,9 @@
+         contact.note?.let { note -> vCard.addNote(note) }
+ 
+         for (unknownProperty in unknownProperties)
+-            vCard.addProperty(unknownProperty)
++            // A picture that was chosen on this device replaces the link to the old one.
++            if (unknownProperty !is Photo || contact.photo == null)
++                vCard.addProperty(unknownProperty)
+ 
+         contact.photo?.let { photo -> vCard.addPhoto(Photo(photo, ImageType.JPEG)) }
+ 
+--- a/synctools/src/test/kotlin/at/bitfire/synctools/mapping/contacts/ContactReaderTest.kt
++++ b/synctools/src/test/kotlin/at/bitfire/synctools/mapping/contacts/ContactReaderTest.kt
+@@ -701,6 +701,25 @@
+     }
+ 
+     @Test
++    fun testPhotoLink_StaysWhenNotDownloaded() = runTest {
++        val link = "https://example.com/photo.jpg"
++        for (version in listOf(VCardVersion.V3_0, VCardVersion.V4_0)) {
++            val contact = ContactReader.fromVCard(VCard(version).apply {
++                addPhoto(Photo(link, ImageType.JPEG))
++            })
++            assertNull(contact.photo)
++
++            // uploaded again
++            assertEquals(listOf(link), ContactWriter(contact, version, "test").vCard.photos.map { it.url })
++
++            // another picture was chosen
++            contact.photo = byteArrayOf(1, 2, 3)
++            val photo = ContactWriter(contact, version, "test").vCard.photos.single()
++            assertArrayEquals(contact.photo, photo.data)
++        }
++    }
++
++    @Test
+     fun testGetPhotoBytes_Downloader() = runTest {
+         val sample = ByteArray(128)
+         val sampleUrl = "http://example.com/photo.jpg"

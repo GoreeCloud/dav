@@ -22,5 +22,5 @@ dependencyResolutionManagement {
 rootProject.name = "dav-connect"
 
 if (!file("synctools/build.gradle.kts").exists())
-    error("The reused part of DAVx5 is missing. Run imports/davx5/prepare.sh first.")
-include(":synctools")
+    error("The reused parts of DAVx5 are missing. Run imports/davx5/prepare.sh first.")
+include(":synctools", ":engine")
