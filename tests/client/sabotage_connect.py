@@ -6,12 +6,15 @@ Usage: sabotage_connect.py <python with DAV> [part/of]     part/of: only every o
 Changes the files of the engine and puts them back, so use a copy or CI. Needs imports/davx5/prepare.sh.
 """
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+from xml.etree import ElementTree
 
 CLIENT = Path(__file__).resolve().parent
 CONNECT = CLIENT.parents[1] / "apps/connect"
 CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
+RESULTS = CONNECT / "engine/build/test-results/testDebugUnitTest"
 SYNC, KEEP, TEXT, SERVER = "CollectionSync", "Conflicts", "Text", "Server"
 # Name of what is taken away: (file, code, broken code).
 CASES = {
@@ -66,13 +69,14 @@ def failures(python):
     done = subprocess.run(["./gradlew", "--quiet", ":engine:compileDebugKotlin"], cwd=CONNECT, capture_output=True, text=True)
     if done.returncode:
         raise SystemExit("it does not compile:\n" + (done.stdout + done.stderr)[-3000:])
+    shutil.rmtree(RESULTS, ignore_errors=True)
     done = subprocess.run(
         [sys.executable, str(CLIENT / "for_connect.py"), python, "./gradlew", "--quiet", ":engine:testDebugUnitTest",
          "--tests", "com.goreecloud.*"], cwd=CONNECT, capture_output=True, text=True)
-    said = done.stdout + done.stderr
-    failed = [line.strip() for line in said.splitlines() if line.rstrip().endswith("FAILED") and " > " in line]
-    if done.returncode and not failed:
-        raise SystemExit("the tests did not run:\n" + said[-4000:])
+    cases = [case for file in RESULTS.glob("*.xml") for case in ElementTree.parse(file).getroot().iter("testcase")]
+    failed = [case.get("name") for case in cases if case.find("failure") is not None or case.find("error") is not None]
+    if not cases or bool(done.returncode) != bool(failed):
+        raise SystemExit("the tests did not run:\n" + (done.stdout + done.stderr)[-4000:])
     return failed
 
 
