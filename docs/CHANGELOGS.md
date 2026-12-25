@@ -4,6 +4,7 @@ There is no release yet.
 
 ## December 24, 2026
 
+- **DAV Connect has started.** The part of DAVx5 that the Android app reuses is built and tested here, with our fix for events with unusual time zone names.
 - **Going back:** the administrator takes a calendar, an address book or one item back to an earlier moment with a command. It shows what would change first, and it can be undone.
 - Fixed: items with accented letters in their file name were refused, and one item with a name such as `123@example.com.ics` stopped every restore of its calendar.
 - **The server keeps the old version of every change** before it changes, moves or deletes an item, encrypted and also when it is killed. If that is not possible, the change is refused. Old versions end after 365 days, or as many as the settings say.
@@ -41,4 +42,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.14. Last edited: 2026-12-25T00:11:27Z.
+Internal document revision: rev.15. Last edited: 2026-12-25T02:06:40Z.

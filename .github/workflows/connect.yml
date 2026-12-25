@@ -1,0 +1,52 @@
+name: DAV Connect
+
+on:
+  pull_request:
+    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+  push:
+    branches: [main]
+    paths: [apps/connect/**, imports/davx5/**, .github/workflows/connect.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connect-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  connect:
+    name: Connect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Get the reused part of DAVx5
+        run: imports/davx5/prepare.sh
+      - name: Test it with our changes
+        working-directory: apps/connect
+        env:
+          TZ: America/Chicago # one test needs a zone other than UTC
+        run: ./gradlew --no-daemon :synctools:testDebugUnitTest
+      - name: Count the tests
+        if: always()
+        working-directory: apps/connect
+        run: |
+          python3 - <<'PY'
+          import glob, sys, xml.etree.ElementTree as E
+          total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+          for name in glob.glob("*/build/test-results/**/*.xml", recursive=True):
+              suite = E.parse(name).getroot()
+              for key in total: total[key] += int(suite.get(key))
+              for case in suite.iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      print("FAILED", case.get("classname"), case.get("name"))
+          print(total)
+          sys.exit(not total["tests"] or bool(total["failures"] + total["errors"] + total["skipped"]))
+          PY

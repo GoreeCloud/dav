@@ -1,6 +1,6 @@
 # Third-party software
 
-No third-party source code is stored here, except for the few lines of Radicale that surround our changes in [backend-only.patch](imports/radicale/backend-only.patch). The setup downloads everything else.
+No third-party source code is stored here, except for the few lines of Radicale that surround our changes in [backend-only.patch](imports/radicale/backend-only.patch) and of DAVx5 in [synctools.patch](imports/davx5/synctools.patch). The setup downloads everything else.
 
 | Software | Version | License | Used for |
 | --- | --- | --- | --- |
@@ -18,6 +18,17 @@ No third-party source code is stored here, except for the few lines of Radicale 
 | [cffi](https://pypi.org/project/cffi/) | 2.1.1 | MIT-0 | Needed by cryptography |
 | [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | Needed by cffi |
 
+DAV Connect, the Android app, uses these. None is stored here:
+
+| Software | Version | License | Used for |
+| --- | --- | --- | --- |
+| [synctools of DAVx5](https://github.com/bitfireAT/davx5-ose) | 4.5.24.1 | GPL-3.0-only | Events, tasks and contacts on Android |
+| [OpenTasks contract](https://github.com/dmfs/opentasks), inside synctools | | Apache-2.0 | Tasks |
+| [ical4j](https://github.com/bitfireAT/ical4j) of the DAVx5 authors | 4.5.0-fix1 | BSD-3-Clause | Reads calendar files |
+| [ez-vcard](https://github.com/mangstadt/ez-vcard) | 0.12.2 | BSD-2-Clause | Reads contact files |
+
+The full list of the libraries inside the app follows before its first release.
+
 The licenses come from each package's own metadata and license files, read on December 23 and 24, 2026. All of them allow use together with GPL-3.0-or-later.
 
 - **[vdirsyncer](https://github.com/pimutils/vdirsyncer)** 0.21.0 (BSD-3-Clause) and what it needs are used only by one test and are not part of DAV.
@@ -28,4 +39,4 @@ The licenses come from each package's own metadata and license files, read on De
 This is a careful reading, not legal advice.
 
 ---
-Internal document revision: rev.3. Last edited: 2026-12-24T19:23:43Z.
+Internal document revision: rev.4. Last edited: 2026-12-25T02:06:40Z.
