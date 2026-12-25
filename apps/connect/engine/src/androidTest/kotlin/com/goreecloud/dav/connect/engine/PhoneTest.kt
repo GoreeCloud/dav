@@ -57,8 +57,8 @@ class PhoneTest {
 
     private fun client(authority: String) = LocalStorageClient(resolver.acquireContentProviderClient(authority)!!).also { open += it }
 
-    private abstract inner class Synced(device: String, private val place: RemoteCollection) {
-        val account = account("Made-up $device")
+    private abstract inner class Synced(device: String, private val place: RemoteCollection, name: String = "Made-up $device") {
+        val account = account(name)
         val trouble = Trouble()
         val remote = place.open(server.connect(device, trouble).also { open += it })
         val conflicts = StoredConflicts(context, null).also { open += it }
@@ -238,7 +238,7 @@ class PhoneTest {
 
     // Contacts
 
-    private inner class ContactPhone(device: String, place: RemoteCollection) : Synced(device, place) {
+    private inner class ContactPhone(device: String, place: RemoteCollection, name: String = "Made-up $device") : Synced(device, place, name) {
         override val items = ContactItems(LocalAddressBook(context, account, client(ContactsContract.AUTHORITY), GroupMethod.GROUP_VCARDS))
         private val mine = "${RawContacts.ACCOUNT_NAME}='${account.name}' AND ${RawContacts.ACCOUNT_TYPE}='${account.type}' AND ${RawContacts.DELETED}=0"
         private fun ofMine() = contentValuesOf(RawContacts.ACCOUNT_NAME to account.name, RawContacts.ACCOUNT_TYPE to account.type)
@@ -344,6 +344,52 @@ class PhoneTest {
         assertEquals(SyncReport(received = Counts(changed = 2)), a.sync())
         assertEquals(mapOf("Family" to listOf("Aunt", "Dentist", "Uncle")), a.groups())
         assertEquals(SyncReport(), b.sync())
+    }
+
+    @Test
+    fun contactsOfOtherAccountsStayUntouched() {
+        val (a, b) = books()
+        val other = ContactPhone("tablet", server.place(RemoteCollection.Kind.CONTACTS), "Another app")
+        val group = other.group("Their group")
+        other.data(other.write("Not mine", "555-0150"), GroupMembership.CONTENT_ITEM_TYPE, GroupMembership.GROUP_ROW_ID to group)
+        // Contacts that are only on this phone have no account.
+        val local = ContentUris.parseId(resolver.insert(RawContacts.CONTENT_URI, ContentValues())!!)
+        try {
+            val not = arrayOf(a, b).joinToString(" AND ") { "ifnull(${RawContacts.ACCOUNT_NAME},'')!='${it.account.name}'" }
+            fun everythingElse() = listOf(
+                rows(RawContacts.CONTENT_URI, not, RawContacts._ID, RawContacts.VERSION, RawContacts.DIRTY, RawContacts.DELETED),
+                rows(Groups.CONTENT_URI, not, Groups._ID, Groups.VERSION, Groups.DIRTY, Groups.DELETED))
+            val before = everythingElse()
+            assertTrue(before.all { it.isNotEmpty() })
+            a.write("Aunt", "555-0101")
+            a.sync()
+            b.sync()
+            b.delete("Aunt")
+            b.sync()
+            a.sync()
+            assertEquals(before, everythingElse())
+        } finally {
+            resolver.delete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, local), null, null)
+        }
+    }
+
+    @Test
+    fun zzPrint() {
+        val (a, _) = books()
+        fun all(what: String) {
+            println(what)
+            for (uri in listOf(RawContacts.CONTENT_URI, Groups.CONTENT_URI))
+                resolver.query(uri, null, null, null, null)!!.use { row ->
+                    while (row.moveToNext())
+                        android.util.Log.e("TestRunner", "$what $uri " + row.columnNames.mapIndexedNotNull { i, n -> runCatching { row.getString(i) }.getOrNull()?.let { "$n=$it" } })
+                }
+        }
+        all("empty")
+        a.write("Aunt", "555-0101")
+        all("written")
+        android.util.Log.e("TestRunner", a.sync().toString())
+        all("synced")
+        error("only prints")
     }
 
     companion object {
