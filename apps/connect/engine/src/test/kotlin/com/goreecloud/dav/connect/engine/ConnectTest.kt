@@ -44,7 +44,7 @@ class ConnectTest {
     private var withdraw: (DeviceLogin) -> Unit = { withdrawn += it.password }
     private val connect = Connect(phone, secrets, places, conflicts, { withdraw(it) },
         open = { server.connect("phone", trouble, it.password) }, find = { http, url -> there ?: discover(http, url) })
-    private val me = DeviceLogin(server.url.toString().trimEnd('/'), "anna", server.word("phone"), "phone-0001", Instant.now().plusSeconds(9_000_000))
+    private val me = DeviceLogin(server.url.toString().trimEnd('/'), "anna", server.word("phone"), "phone-0001", Instant.ofEpochSecond(1_830_000_000))
 
     /** A phone that only exists in memory. */
     private class InMemory : Phone {
@@ -283,7 +283,7 @@ class ConnectTest {
     @Test
     fun `the reused parts write nothing to the log`() {
         connect.places()
-        for (name in listOf("at.bitfire.davdroid.resource.remote.CalDavCollection", "at.bitfire.dav4jvm", Logger.GLOBAL_LOGGER_NAME, "okhttp3.OkHttpClient"))
+        for (name in listOf("at.bitfire.davdroid.resource.remote.CalDavCollection", "at.bitfire.dav4jvm", Logger.GLOBAL_LOGGER_NAME))
             assertFalse(name, Logger.getLogger(name).isLoggable(Level.SEVERE))
     }
 

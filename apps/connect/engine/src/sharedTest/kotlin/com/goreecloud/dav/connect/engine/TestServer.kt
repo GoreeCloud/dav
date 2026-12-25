@@ -16,7 +16,6 @@ class TestServer(about: String) {
     val url = Url(this.about.getString("url"))
 
     /** Every test takes a new one. */
-    private val next = AtomicInteger()
     fun place(kind: RemoteCollection.Kind): RemoteCollection {
         val number = next.getAndIncrement()
         check(number < about.getInt("places")) { "more places are needed in for_connect.py" }
@@ -25,6 +24,11 @@ class TestServer(about: String) {
     }
 
     fun word(device: String): String = about.getString(device)
+
+    private companion object {
+        /** For all test classes together, because they use the same server. */
+        val next = AtomicInteger()
+    }
 
     fun connect(device: String, trouble: Trouble = Trouble(), word: String = word(device)): HttpClient =
         connect(url, about.getString("user"), word) { install(trouble.plugin) }
