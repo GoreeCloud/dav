@@ -163,6 +163,9 @@ CASES = {
     "a sign-in alone opens an account": (API, "        if actor is None:", "        if False:"),
     "a person sees the devices of everyone": (API, "for key in self._keys.list() if key.actor == actor]", "for key in self._keys.list()]"),
     "an old sign-in makes a new password": (API, "        if not 0 <= now - person.signed_in_at <= FRESH:", "        if False:"),
+    "anyone withdraws a device": (API, "        if key is None:\n            raise _Answer(401, \"invalid_password\"", "        if key is None and not self._keys.list():\n            raise _Answer(401, \"invalid_password\""),
+    "a device only seems withdrawn": (API, "            self._keys.revoke(key.key_id, now=now)\n", ""),
+    "apps are sent to any address": (SERVER, "public is not None and not _plain_address(public)", "False"),
     "two people share an account": (API, "if person in rows or actor in (", "if person in rows or actor in () and ("),
     "the server listens to the network": (
         SERVER, 'if not ipaddress.ip_address(host.strip("[]")).is_loopback or not', "if not"),

@@ -15,7 +15,8 @@ SETTINGS is a TOML file:
     [identity]                              # leave out to have no device page
     issuer = "https://id.example.org/realms/family"
     client_key_file = "/etc/goreecloud-dav/dav-api.key"
-    apps = ["dav-admin"]
+    apps = ["dav-admin", "dav-connect-android"]
+    address = "https://dav.example.org"     # tells apps where to sign in; may be left out
 
     [history]                    # may be left out
     days = 365                   # how long old versions are kept
@@ -31,11 +32,12 @@ import signal
 import stat
 import sys
 import tomllib
+from urllib.parse import urlsplit
 
 import waitress
 
 from .access import configuration
-from .device_api import DeviceApi, People
+from .device_api import SCOPE, DeviceApi, People
 from .device_keys import DeviceKeys
 from .encrypted_recovery import FixturePayloadCodec
 from .engine import DavEngine
@@ -96,7 +98,11 @@ def read_settings(path):
     if identity is not None:
         if type(identity) is not dict:
             raise BadSettings("missing or wrong setting: identity")
+        public = identity.pop("address", None)
         take(identity, "identity.", issuer=str, client_key_file=str, apps=list)
+        if public is not None and not _plain_address(public):
+            raise BadSettings("identity.address must be https:// and a name, without a path")
+        identity["address"] = public
     if type(history) is not dict:
         raise BadSettings("missing or wrong setting: history")
     take(history, "history.", days=int)
@@ -106,6 +112,22 @@ def read_settings(path):
         if not Path(given[name]).is_absolute():
             raise BadSettings(f"needs a full path: {name}")
     return given | {"identity": identity, "history": history}
+
+
+def _plain_address(text):
+    try:
+        at = urlsplit(text)
+        return at.scheme == "https" and at.hostname and at.port != 0 and text == f"https://{at.netloc}" == text.lower() and "@" not in text
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+def about(identity):
+    """What an app needs to know to let a person sign in (RFC 9728)."""
+    if identity["address"] is None:
+        return None
+    return {"resource": identity["address"], "authorization_servers": [identity["issuer"]], "scopes_supported": [SCOPE],
+            "bearer_methods_supported": ["header"], "resource_name": "GoreeCloud DAV"}
 
 
 def address(listen):
@@ -185,14 +207,16 @@ def serve(settings, *, ready=lambda server: None):
     except BlockingIOError:
         os.close(lock)
         raise BadSettings("another DAV server already uses this data folder") from None
-    app = fence = WriteFence(site.engine, site.journal)
+    fence = WriteFence(site.engine, site.journal)
     try:
         site.history.end_old()
+        verifier = notice = None
         if settings["identity"]:
             identity = settings["identity"]
             verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],
                                         key=ClientKey.load(identity["client_key_file"]))
-            app = DeviceApi(fence, site.keys, site.people, verifier, log=lambda word: log.warning("device page: %s", word))
+            notice = about(identity)
+        app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, log=lambda word: log.warning("device page: %s", word))
         server = waitress.create_server(behind_https(app), **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
                                         clear_untrusted_proxy_headers=True)
         ready(server)

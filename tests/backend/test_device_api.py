@@ -22,7 +22,7 @@ base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
 
 from services.dav_policy.access import configuration  # noqa: E402 (path set by base)
-from services.dav_policy.device_api import PATH, DeviceApi, People  # noqa: E402
+from services.dav_policy.device_api import ABOUT, OWN, PATH, DeviceApi, People  # noqa: E402
 from services.dav_policy.device_keys import DeviceKeys  # noqa: E402
 from services.dav_policy.kept_versions import KeptVersions  # noqa: E402
 from services.dav_policy.identity_tokens import ClientKey, IdentityVerifier  # noqa: E402
@@ -54,7 +54,9 @@ class DeviceApiTests(unittest.TestCase):
         self.addCleanup(fence.close)
         verifier = IdentityVerifier(issuer=self.identity.issuer, audience="dav-api", key=key, clients={"dav-admin"},
                                     context=self.identity.trust, clock=lambda: self.now)
-        self.app = DeviceApi(fence, self.keys, self.people, verifier, clock=lambda: self.now, log=self.log.append)
+        self.fence = fence
+        self.about = {"resource": "https://dav.example.org"}
+        self.app = DeviceApi(fence, self.keys, self.people, verifier, about=self.about, clock=lambda: self.now, log=self.log.append)
         for number, name in enumerate(("anna", "ben"), 1):
             self.people.link(self.identity.issuer, f"person-{number}", name)
             store.create(name, "home")
@@ -153,6 +155,44 @@ class DeviceApiTests(unittest.TestCase):
         made = self.send("POST", body=PHONE, expected=201)
         self.calendar("GET", PATH, made["password"], 401)
         self.send("GET", token=made["password"], expected=401)
+
+    def test_a_device_looks_after_its_own_password(self):
+        made = self.send("POST", body=PHONE, expected=201)
+        other = self.send("POST", body=PHONE | {"name": "tablet"}, expected=201)
+        self.identity.down = True
+        own = self.calendar("GET", OWN, made["password"], 200)
+        self.assertEqual(own, {name: value for name, value in made.items() if name != "password"})
+        self.assertEqual(self.headers["Cache-Control"], "no-store")
+        self.calendar("DELETE", OWN, made["password"], 204)
+        for path in (OWN, "/anna/home/"):
+            self.calendar("GET", path, made["password"], 401)
+        self.calendar("DELETE", OWN, made["password"], 401)
+        self.assertEqual(self.calendar("GET", OWN, other["password"], 200)["name"], "tablet")
+        self.now += 30 * 86400
+        self.calendar("GET", OWN, other["password"], 401)
+
+    def test_nobody_else_looks_after_it(self):
+        made = self.send("POST", body=PHONE, expected=201)
+        for login in (None, "Basic", "Basic !", "Basic " + b64encode(b"anna").decode(), "Basic " + b64encode(b"\xff:x").decode(),
+                      "Basic " + b64encode(f"ben:{made['password']}".encode()).decode(),
+                      "Basic " + b64encode(f"anna:{made['password'][:-1]}".encode()).decode(), "Bearer " + self.identity.token()):
+            for method in ("GET", "DELETE"):
+                answer = self.send(method, OWN, token=None, HTTP_AUTHORIZATION=login, expected=401)
+                self.assertEqual(answer, {"error": "invalid_password"})
+                self.assertIn("Basic", self.headers["WWW-Authenticate"])
+        self.calendar("POST", OWN, made["password"], 405)
+        self.assertEqual(self.calendar("GET", OWN, made["password"], 200)["id"], made["id"])
+
+    def test_where_people_sign_in(self):
+        self.assertEqual(self.send("GET", ABOUT, token=None, expected=200), self.about)
+        self.send("POST", ABOUT, token=None, body={}, expected=405)
+        # Without Identity only the devices' own page is there.
+        made = self.send("POST", body=PHONE, expected=201)
+        self.app = DeviceApi(self.fence, self.keys, self.people, clock=lambda: self.now)
+        for path in (ABOUT, PATH, f"{PATH}/{made['id']}"):
+            self.send("GET", path, expected=404)
+        self.assertEqual(self.calendar("GET", OWN, made["password"], 200)["user"], "anna")
+        self.calendar("GET", "/anna/home/", made["password"], 200)
 
     def test_calendars_keep_working_while_identity_is_down(self):
         made = self.send("POST", body=PHONE, expected=201)

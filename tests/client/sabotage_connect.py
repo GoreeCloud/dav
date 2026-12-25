@@ -15,7 +15,7 @@ CLIENT = Path(__file__).resolve().parent
 CONNECT = CLIENT.parents[1] / "apps/connect"
 CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
 RESULTS = CONNECT / "engine/build/test-results/testDebugUnitTest"
-SYNC, KEEP, TEXT, SERVER = "CollectionSync", "Conflicts", "Text", "Server"
+SYNC, KEEP, TEXT, SERVER, SIGN = "CollectionSync", "Conflicts", "Text", "Server", "SignIn"
 # Name of what is taken away: (file, code, broken code).
 CASES = {
     "a change is sent whatever version is there": (
@@ -61,6 +61,18 @@ CASES = {
     "a line may move to another alarm": (TEXT, 'open.last().facts += "$it" }\n            in STAMPS', "open.last().facts += it.facts }\n            in STAMPS"),
     "the password goes to other servers": (SERVER, "if (server.sameServer(request.url.build()))", "if (true)"),
     "the password goes out without HTTPS": (SERVER, "server.protocol == URLProtocol.HTTPS ||", "true ||"),
+    "a server sends people to the Identity of another one": (SIGN, 'about.optString("resource") != server || ', ""),
+    "people sign in without HTTPS": (SIGN, "serverAddress(place, allowLocalHttp) != place || ", ""),
+    "the sign-in goes to an address of someone else": (SIGN, 'it.startsWith("$issuer/") && ', ""),
+    "any app can finish a sign-in": (SIGN, "response.state == null || response.state != State(pending.state)", "false"),
+    "an old sign-in still works": (SIGN, "now() - pending.started !in 0..LIFETIME_MS", "false"),
+    "the answer of another Identity counts": (SIGN, "response.issuer != null && response.issuer.value != pending.identity.issuer", "false"),
+    "nobody checks who signed in": (
+        SIGN, "        IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))\n"
+              "            .validate(granted.idToken, Nonce(pending.nonce))\n", ""),
+    "the sign-in stays open": (SIGN, "refresh ?: access", 'com.nimbusds.oauth2.sdk.token.BearerAccessToken("x")'),
+    "the password shows up in reports": (SIGN, 'toString() = "DeviceLogin(redacted)"', 'toString() = "DeviceLogin($password)"'),
+    "signing out leaves the password usable": (SIGN, 'own("DELETE", ', 'own("GET", '),
 }
 
 
