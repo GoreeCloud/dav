@@ -33,7 +33,7 @@ for i in range(int(sys.argv[2])):
         do("add", kind, f"anna/{letter}{i}", f"{kind.title()} {i}")
         do("allow", "anna", f"anna/{letter}{i}", "full")
 print(json.dumps({name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
-                  for name in ("phone", "tablet", "watch", "spare")}))
+                  for name in ("phone", "tablet", "watch", "spare", "leaver")}))
 """
 
 

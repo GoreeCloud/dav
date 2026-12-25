@@ -122,7 +122,7 @@ class BackgroundTest {
     @Test
     fun theHourlySyncIsPlannedOnceAndEndsWithSigningOut() {
         val jobs = context.getSystemService(JobScheduler::class.java)
-        ready()
+        ready("leaver")      // signing out withdraws the password, so no other test may use it
         Background.start(context)
         Background.start(context)
         val hourly = jobs.allPendingJobs.single { it.id == Background.HOURLY }
