@@ -77,16 +77,25 @@ data class PendingSignIn(
     }
 }
 
-/** What stays on this phone after signing in: a password that opens DAV for this phone only. */
-data class DeviceLogin(val server: String, val user: String, val password: String, val name: String, val until: Instant) {
+/**
+ * What stays on this phone after signing in: a password that opens DAV for this phone only. The full name and the
+ * email address are what Identity said, to show them. They are null after signing in with a device password.
+ */
+data class DeviceLogin(
+    val server: String, val user: String, val password: String, val name: String, val until: Instant,
+    val fullName: String? = null, val email: String? = null, val issuer: String? = null
+) {
     override fun toString() = "DeviceLogin(redacted)"
 
     fun toJson(): String = JSONObject().put("server", server).put("user", user).put("password", password)
-        .put("name", name).put("until", until.epochSecond).toString()
+        .put("name", name).put("until", until.epochSecond)
+        .put("full_name", fullName).put("email", email).put("issuer", issuer).toString()
 
     companion object {
         fun of(text: String) = JSONObject(text).run {
-            DeviceLogin(getString("server"), getString("user"), getString("password"), getString("name"), Instant.ofEpochSecond(getLong("until")))
+            fun maybe(key: String) = if (has(key)) getString(key) else null
+            DeviceLogin(getString("server"), getString("user"), getString("password"), getString("name"), Instant.ofEpochSecond(getLong("until")),
+                maybe("full_name"), maybe("email"), maybe("issuer"))
         }
     }
 }
@@ -154,7 +163,7 @@ class SignIn(private val redirect: URI, private val now: () -> Long = System::cu
         val state = State()
         val nonce = Nonce()
         val verifier = CodeVerifier()
-        val request = AuthenticationRequest.Builder(ResponseType.CODE, Scope("openid", SCOPE), CLIENT, redirect).endpointURI(URI(identity.authorize))
+        val request = AuthenticationRequest.Builder(ResponseType.CODE, Scope("openid", "profile", "email", SCOPE), CLIENT, redirect).endpointURI(URI(identity.authorize))
             .state(state).nonce(nonce).codeChallenge(verifier, CodeChallengeMethod.S256)
             .maxAge(FRESH_SECONDS)      // DAV makes a new password only after a recent sign-in
             .build()
@@ -166,9 +175,10 @@ class SignIn(private val redirect: URI, private val now: () -> Long = System::cu
      * sign-in, so that one answer works once.
      */
     fun finish(pending: PendingSignIn, answer: URI, name: String): DeviceLogin {
-        val (access, refresh) = tokens(pending, answer)
+        val (access, refresh, person) = tokens(pending, answer)
         try {
-            return makePassword(pending.server, access, name)
+            return makePassword(pending.server, access, name).copy(
+                fullName = person.getStringClaim("name"), email = person.getStringClaim("email"), issuer = pending.identity.issuer)
         } finally {
             // The phone keeps only its own password. When this fails, the tokens end by themselves in minutes.
             try {
@@ -194,9 +204,9 @@ class SignIn(private val redirect: URI, private val now: () -> Long = System::cu
         if (!parsed.indicatesSuccess()) refused()
         val granted = (parsed.toSuccessResponse() as OIDCTokenResponse).oidcTokens
         val keys = fetch(pending.identity.keys) ?: refused()
-        IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))
+        val person = IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))
             .validate(granted.idToken, Nonce(pending.nonce))
-        granted.accessToken to granted.refreshToken
+        Triple(granted.accessToken, granted.refreshToken, person)
     }
 
     private fun makePassword(server: String, access: AccessToken, name: String): DeviceLogin {

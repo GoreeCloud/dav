@@ -22,14 +22,15 @@ data class Place(
     val stopped: Stopped.Why? = null
 )
 
-/** One sync that did something. */
+/** One sync that did something. Or, without an address, a long wait for a connection that just ended. */
 data class Run(
-    val address: Url,
+    val address: Url?,
     val at: Instant,
     val sent: Counts,
     val received: Counts,
     val conflicts: Int,
-    val problems: Int
+    val problems: Int,
+    val waited: Duration? = null
 )
 
 /** Remembers what the person chose, and for a month what came and went. Counts only, no names of events or people. */
@@ -41,8 +42,9 @@ class Places(context: Context, name: String? = "places.db", private val now: () 
             "CREATE TABLE place (address TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, color INTEGER, may_write INTEGER NOT NULL, " +
                     "chosen INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 1, synced INTEGER, stopped TEXT)")
         db.execSQL(
-            "CREATE TABLE run (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL, at INTEGER NOT NULL, sent TEXT NOT NULL, " +
-                    "received TEXT NOT NULL, conflicts INTEGER NOT NULL, problems INTEGER NOT NULL)")
+            "CREATE TABLE run (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, at INTEGER NOT NULL, sent TEXT NOT NULL, " +
+                    "received TEXT NOT NULL, conflicts INTEGER NOT NULL, problems INTEGER NOT NULL, waited INTEGER)")
+        db.execSQL("CREATE TABLE away (since INTEGER NOT NULL)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = error("no other version exists yet")
@@ -98,14 +100,30 @@ class Places(context: Context, name: String? = "places.db", private val now: () 
         Unit
     }
 
+    /** Whether the server could be reached. Notes the end of a wait that a person may have noticed. */
+    fun reached(yes: Boolean) = changing { db ->
+        val at = now().toEpochMilli()
+        val since = rows("SELECT since FROM away") { it.getLong(0) }.firstOrNull()
+        if (!yes && since == null)
+            db.insertOrThrow("away", null, contentValuesOf("since" to at))
+        if (yes && since != null) {
+            db.delete("away", null, null)
+            if (at - since >= NOTICED.toMillis())
+                db.insertOrThrow("run", null, contentValuesOf(
+                    "at" to at, "sent" to Counts().text(), "received" to Counts().text(), "conflicts" to 0, "problems" to 0, "waited" to at - since))
+        }
+    }
+
     /** What came and went, the latest first. */
-    fun history(): List<Run> = rows("SELECT address, at, sent, received, conflicts, problems FROM run ORDER BY at DESC, id DESC") {
-        Run(Url(it.getString(0)), Instant.ofEpochMilli(it.getLong(1)), counts(it.getString(2)), counts(it.getString(3)), it.getInt(4), it.getInt(5))
+    fun history(): List<Run> = rows("SELECT address, at, sent, received, conflicts, problems, waited FROM run ORDER BY at DESC, id DESC") {
+        Run(it.getString(0)?.let(::Url), Instant.ofEpochMilli(it.getLong(1)), counts(it.getString(2)), counts(it.getString(3)), it.getInt(4), it.getInt(5),
+            if (it.isNull(6)) null else Duration.ofMillis(it.getLong(6)))
     }
 
     fun forget() = changing { db ->
         db.delete("place", null, null)
         db.delete("run", null, null)
+        db.delete("away", null, null)
         Unit
     }
 
@@ -130,5 +148,6 @@ class Places(context: Context, name: String? = "places.db", private val now: () 
 
     private companion object {
         val KEPT: Duration = Duration.ofDays(30)
+        val NOTICED: Duration = Duration.ofMinutes(10)
     }
 }

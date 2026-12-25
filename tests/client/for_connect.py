@@ -32,7 +32,12 @@ for i in range(int(sys.argv[2])):
     for kind, letter in (("calendar", "c"), ("contacts", "p")):
         do("add", kind, f"anna/{letter}{i}", f"{kind.title()} {i}")
         do("allow", "anna", f"anna/{letter}{i}", "full")
-print(json.dumps({name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
+for kind, name, title, may in (("calendar", "family", "Family", "full"), ("calendar", "school", "School", "full"), ("calendar", "work", "Work shifts", "read"),
+                               ("calendar", "old", "Old calendar", "full"), ("contacts", "people", "People", "full")):
+    do("add", kind, f"cleo/{name}", title)
+    do("allow", "cleo", f"cleo/{name}", may)
+cleo = {"cleo": do("add-device", "cleo", "phone", "full")["password"]}
+print(json.dumps(cleo | {name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
                   for name in ("phone", "tablet", "watch", "spare", "leaver")}))
 """
 

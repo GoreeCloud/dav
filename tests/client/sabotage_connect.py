@@ -68,8 +68,9 @@ CASES = {
     "an old sign-in still works": (SIGN, "now() - pending.started !in 0..LIFETIME_MS", "false"),
     "the answer of another Identity counts": (SIGN, "response.issuer != null && response.issuer.value != pending.identity.issuer", "false"),
     "nobody checks who signed in": (
-        SIGN, "        IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))\n"
-              "            .validate(granted.idToken, Nonce(pending.nonce))\n", ""),
+        SIGN, "        val person = IDTokenValidator(Issuer(pending.identity.issuer), CLIENT, JWSAlgorithm.RS256, JWKSet.parse(keys.toString()))\n"
+              "            .validate(granted.idToken, Nonce(pending.nonce))\n",
+        "        val person = com.nimbusds.openid.connect.sdk.claims.IDTokenClaimsSet(granted.idToken.jwtClaimsSet)\n"),
     "the sign-in stays open": (SIGN, "refresh ?: access", 'com.nimbusds.oauth2.sdk.token.BearerAccessToken("x")'),
     "the password shows up in reports": (SIGN, 'toString() = "DeviceLogin(redacted)"', 'toString() = "DeviceLogin($password)"'),
     "everything is synced without being chosen": (APP, "some.filter { it.chosen && it.shared }", "some.filter { it.shared }"),

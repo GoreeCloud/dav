@@ -4,6 +4,11 @@ There is no release yet.
 
 ## December 25, 2026
 
+- **DAV Connect has its screens:** signing in, a setup in three steps, the main screen, conflicts, activity, settings with the profile, support, three tips and two widgets, in light and dark. It can be built and used, but it is not released, and no real phone was tried yet.
+- **When two versions of an event differ,** the app shows both side by side and asks which one is right.
+- The person chooses how often the app looks for changes, from every 15 minutes to only on demand.
+- The app sends a notification only when it needs a decision or a new sign-in, and never says what an event or a contact is called.
+- Screenshots start blocked, because the screens show names of family members. The person can change it.
 - **Signing in works inside DAV Connect.** The person signs in with GoreeCloud Identity in the phone's own browser. The app then gets a password for this phone only, keeps it encrypted, and gives the sign-in back. A device password can also be typed in.
 - **It syncs by itself:** every hour, and a few seconds after something changes on the phone. Only calendars and address books that the person chose come to the phone.
 - **Nothing gets lost on the way out.** Turning a calendar off or signing out sends unsent changes first, and stops when that is not possible. A calendar that the server no longer shows stays on the phone, only to read.
@@ -54,4 +59,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.17. Last edited: 2026-12-25T20:16:54Z.
+Internal document revision: rev.18. Last edited: 2026-12-25T22:00:00Z.

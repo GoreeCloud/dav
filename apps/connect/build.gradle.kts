@@ -18,6 +18,7 @@ buildscript {
 
 plugins {
     // The same version for every part.
+    alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     // Also sets the version of the Kotlin compiler. Without it the older one of the Android plugin is used.
     alias(libs.plugins.compose.compiler) apply false

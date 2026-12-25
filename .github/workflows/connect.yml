@@ -35,13 +35,15 @@ jobs:
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server
         run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - name: The shared interface is the recorded one
+        run: python3 apps/connect/vendor/gc-ui/verify.py
       - name: Test it with our changes, and with the real server
         working-directory: apps/connect
         env:
           TZ: America/Chicago # one test needs a zone other than UTC
         run: |
           ../../ci/patient.sh python3 ../../tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
-            ./gradlew --no-daemon --continue :synctools:testDebugUnitTest :engine:testDebugUnitTest
+            ./gradlew --no-daemon --continue :synctools:testDebugUnitTest :engine:testDebugUnitTest :app:testDebugUnitTest
       - name: Count the tests
         if: always()
         working-directory: apps/connect
@@ -49,7 +51,7 @@ jobs:
           python3 - <<'PY'
           import glob, sys, xml.etree.ElementTree as E
           bad = False
-          for part in ("synctools", "engine"):
+          for part in ("synctools", "engine", "app"):
               total = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
               for name in glob.glob(f"{part}/build/test-results/**/*.xml", recursive=True):
                   suite = E.parse(name).getroot()
@@ -83,13 +85,21 @@ jobs:
         run: ci/setup.sh "$RUNNER_TEMP/dav"
       - name: Build the tests
         working-directory: apps/connect
-        run: ../../ci/patient.sh ./gradlew --no-daemon :engine:assembleDebugAndroidTest
+        run: ../../ci/patient.sh ./gradlew --no-daemon :engine:assembleDebugAndroidTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Let the emulator use the processor
         run: sudo chmod 666 /dev/kvm
-      - name: Sync the calendar and contacts of Android with the real server
+      - name: Sync the calendar and contacts of Android with the real server, and use the app like a person
         run: |
           python3 tests/client/for_connect.py "$RUNNER_TEMP/dav/test/bin/python" \
-            tests/client/emulator.sh apps/connect/engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk
+            tests/client/emulator.sh apps/connect/engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk \
+            apps/connect/app/build/outputs/apk/debug/app-debug.apk apps/connect/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/pictures"
+      - name: Keep the pictures of the screens
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: screens
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
 
   safeguards:
     name: Safeguards of Connect (${{ matrix.part }})
