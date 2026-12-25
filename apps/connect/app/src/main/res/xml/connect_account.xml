@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only. Replaces the one of the engine, to add the icon. -->
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="@string/connect_account_type"
+    android:icon="@mipmap/ic_launcher"
+    android:label="@string/connect_account_label"
+    android:smallIcon="@mipmap/ic_launcher" />

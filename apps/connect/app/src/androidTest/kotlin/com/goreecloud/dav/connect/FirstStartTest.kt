@@ -116,7 +116,10 @@ class FirstStartTest {
         tap("Sign out anyway")
         find("Your calendar and contacts, always with you", 30)
         assertNull(app.connect.login)
-        app.contentResolver.query(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar), arrayOf(Calendars._ID), null, null, null)!!.use { assertEquals(0, it.count) }
+        // Android removes the calendars of a removed account a moment later.
+        fun left() = app.contentResolver.query(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar), arrayOf(Calendars._ID), null, null, null)!!.use { it.count }
+        repeat(60) { if (left() > 0) Thread.sleep(500) }
+        assertEquals(0, left())
     }
 
     @Test

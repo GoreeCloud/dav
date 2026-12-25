@@ -171,10 +171,10 @@ fun SupportScreen(around: PaddingValues, onBack: () -> Unit, onTips: () -> Unit,
 
 /** The text of a report. Only what the person typed and, if they want, these few facts. */
 fun reportOf(what: String, steps: String, wanted: String, facts: String?): String = buildString {
-    append("**What happened**\n").append(what.trim()).append("\n\n")
-    if (steps.isNotBlank()) append("**What I did before**\n").append(steps.trim()).append("\n\n")
-    if (wanted.isNotBlank()) append("**What I expected**\n").append(wanted.trim()).append("\n\n")
-    if (facts != null) append("**About the app**\n").append(facts).append("\n")
+    append("What happened:\n").append(what.trim()).append("\n\n")
+    if (steps.isNotBlank()) append("What I did before:\n").append(steps.trim()).append("\n\n")
+    if (wanted.isNotBlank()) append("What I expected:\n").append(wanted.trim()).append("\n\n")
+    if (facts != null) append("About the app:\n").append(facts).append("\n")
 }.trim()
 
 @Composable

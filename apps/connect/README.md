@@ -2,13 +2,15 @@
 
 <img src="https://raw.githubusercontent.com/GoreeCloud/brand-assets/main/products/dav-connect/app-icon.svg" width="96" alt="GoreeCloud DAV Connect icon: a calendar page and a contact card inside a ring of two arrows">
 
-DAV Connect will keep the calendar and contacts of an Android phone in sync with a family's own DAV server.
+DAV Connect keeps the calendar and contacts of an Android phone in sync with a family's own DAV server.
 
-**There is no app to install yet.** Signing in and syncing work, also in the background. The screens come next.
+**There is no release yet.** The app can be built, and it works on an emulator. A real phone was not tried.
 
 | Folder | Contents |
 | --- | --- |
-| `engine` | The sync engine: our own code |
+| `app` | The app: screens, tips, widgets and notifications |
+| `engine` | Signing in and syncing, without screens |
+| `vendor/gc-ui` | The shared interface of GoreeCloud, an unchanged copy |
 | `synctools`, `davx5` | What it reuses from DAVx5. Not stored here, see below |
 
 ## How it syncs
@@ -33,7 +35,13 @@ Android starts a sync every hour, and a few seconds after the person changes som
 
 Turning something off, or signing out, first sends what the server does not have yet. When that fails, nothing is removed, unless the person says that it may be lost.
 
-The app that uses this engine must switch off Android's backup (`allowBackup`), because conflicts keep the text of events.
+Android's backup is off for this app, because conflicts keep the text of events.
+
+## Screens
+
+The founder approved drawings of every screen. `GalleryTest` takes pictures of the real ones, and the checks on GitHub keep them for two weeks. `app/drawings.py` makes the Android icons, colors and widget layouts from the approved shapes; change it, not its results.
+
+A problem report opens GitHub in the browser with the text that the person saw. The app itself sends nothing there.
 
 ## Build and test
 
@@ -48,7 +56,8 @@ cd apps/connect
 The engine is tested with the real DAV server. Prepare it once with `ci/setup.sh <new folder>`, then:
 
 ```bash
-python3 ../../tests/client/for_connect.py <new folder>/test/bin/python ./gradlew :engine:testDebugUnitTest
+python3 ../../tests/client/for_connect.py <new folder>/test/bin/python ./gradlew :engine:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
 `tests/client/emulator.sh` runs the tests that need a real Android, and `tests/client/sabotage_connect.py` breaks one safeguard at a time to see whether a test notices.
@@ -62,4 +71,4 @@ The checksums leave out six old libraries with known vulnerabilities, or with a 
 GPL-3.0-only, because the reused parts have that license. See [imports/davx5](../../imports/davx5/README.md). The text is in [LICENSE](../../LICENSE).
 
 ---
-Internal document revision: rev.3. Last edited: 2026-12-25T20:16:54Z.
+Internal document revision: rev.4. Last edited: 2026-12-25T22:00:00Z.

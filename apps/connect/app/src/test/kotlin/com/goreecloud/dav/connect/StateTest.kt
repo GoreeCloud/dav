@@ -120,8 +120,8 @@ class StateTest {
         assertEquals(listOf("When something changes, and every hour", "Once a day", "When something changes here", "Only when you tap the ring"),
             listOf(timingWords(true, 60), timingWords(false, 1440), timingWords(true, 0), timingWords(false, 0)))
         assertEquals(listOf("AM", "A", "JS", ""), listOf("Alex Morgan", "anna", "jean-luc.smith", "").map(::lettersOf))
-        assertEquals("**What happened**\nIt stopped\n\n**About the app**\n1.0", reportOf(" It stopped ", " ", "", "1.0"))
-        assertEquals("**What happened**\nIt stopped", reportOf("It stopped", "", "", null))
+        assertEquals("What happened:\nIt stopped\n\nAbout the app:\n1.0", reportOf(" It stopped ", " ", "", "1.0"))
+        assertEquals("What happened:\nIt stopped", reportOf("It stopped", "", "", null))
         assertEquals(listOf("Just now", "2 min ago", "3 h ago", "2 d ago"), listOf(0L, 2, 180, 3000).map { briefly(now.minusSeconds(it * 60), now) })
     }
 }

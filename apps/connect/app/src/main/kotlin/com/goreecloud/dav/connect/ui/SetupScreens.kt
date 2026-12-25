@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -155,7 +156,7 @@ fun FirstSyncScreen(shown: Shown, onAgain: () -> Unit, onSkip: () -> Unit) {
     val where = some.find { it.there.address == now?.address }?.name
     val far = if (now != null && now.of > 0) "$where: ${now.done} of ${now.of}. " else ""
     Box(Modifier.fillMaxSize().background(p.hero), Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 600.dp).fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.widthIn(max = 600.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(28.dp, 16.dp, 28.dp, 12.dp)) {
                 RingArt(250.dp, p.hero, Modifier.align(Alignment.CenterHorizontally), turning = !offline)
                 Heading(if (offline) "The server cannot be reached" else "Bringing everything here", Modifier.padding(top = 22.dp))

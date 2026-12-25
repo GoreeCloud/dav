@@ -18,7 +18,7 @@ No third-party source code is stored here, except for the few lines of Radicale 
 | [cffi](https://pypi.org/project/cffi/) | 2.1.1 | MIT-0 | Needed by cryptography |
 | [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | Needed by cffi |
 
-DAV Connect, the Android app, uses these. None is stored here:
+DAV Connect, the Android app, uses these. Only GoreeCloud UI is stored here:
 
 | Software | Version | License | Used for |
 | --- | --- | --- | --- |
@@ -28,6 +28,8 @@ DAV Connect, the Android app, uses these. None is stored here:
 | [OkHttp](https://github.com/square/okhttp) | 5.5.1 | Apache-2.0 | Connections |
 | [Nimbus OAuth 2.0 SDK](https://bitbucket.org/connect2id/oauth-2.0-sdk-with-openid-connect-extensions) and [JOSE + JWT](https://bitbucket.org/connect2id/nimbus-jose-jwt) | 11.39.1, 10.11 | Apache-2.0 | Signing in |
 | [GoreeCloud Notify](https://github.com/GoreeCloud/notify): its sign-in, changed | December 2026 | [MIT](apps/connect/engine/LICENSE-notify.txt) | Signing in |
+| [GoreeCloud UI](https://github.com/GoreeCloud/gc-ui), an [unchanged copy](apps/connect/vendor/gc-ui/README.md) | December 2026 | [MIT](apps/connect/vendor/gc-ui/LICENSE) | Interface |
+| [Jetpack Compose](https://developer.android.com/jetpack/compose), Activity and Browser | 1.13.0, 1.10.0 | Apache-2.0 | Screens, and signing in with the phone's browser |
 | [OpenTasks contract](https://github.com/dmfs/opentasks), inside synctools | | Apache-2.0 | Tasks |
 | [ical4j](https://github.com/bitfireAT/ical4j) of the DAVx5 authors | 4.5.0-fix1 | BSD-3-Clause | Reads calendar files |
 | [ez-vcard](https://github.com/mangstadt/ez-vcard) | 0.12.2 | BSD-2-Clause | Reads contact files |

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -46,7 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -133,7 +136,8 @@ private fun Setup(app: ConnectApp, shown: Shown, onDone: (Boolean) -> Unit) {
     // The first time everything is on. Later it stays as it is.
     val current = chosen ?: if (places.any { it.chosen }) places.filter { it.chosen }.map { it.there.address }.toSet() else places.map { it.there.address }.toSet()
     BackHandler(step in 1..2) { step-- }
-    Box(Modifier.navigationBarsPadding()) {
+    // The first sync has its color down to the edge.
+    Box(if (step == 3 && places.isNotEmpty()) Modifier else Modifier.navigationBarsPadding()) {
         when {
             places.isEmpty() -> NothingYetScreen(shown.login!!.server.removePrefix("https://"), { scope.launch { busy = true; try { app.look() } finally { busy = false } } }, { scope.launch { app.signOut(true) } }, busy)
             step == 0 -> ChooseStep(places, current, { address, on -> chosen = if (on) current + address else current - address }) {
@@ -338,8 +342,12 @@ private fun Home(app: ConnectApp, shown: Shown, now: Instant, onSetup: () -> Uni
 
 class Ask(val title: String, val text: String, val yes: String, val onYes: () -> Unit)
 
+/** As wide as in the approved drawing, where the bar is at the bottom. */
 @Composable
-private fun TabIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) = Icon(icon, null, modifier.size(22.dp), LocalContentColor.current)
+fun TabIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
+    val window = LocalConfiguration.current
+    Box(if (window.screenWidthDp in 340..599) modifier.width(88.dp) else modifier, Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), LocalContentColor.current) }
+}
 
 @Composable
 private fun Inner(app: ConnectApp, shown: Shown, inside: Inside?, around: PaddingValues, onInside: (Inside?) -> Unit, onSignOut: () -> Unit, onAsk: (Ask) -> Unit, onTips: () -> Unit, onSetup: () -> Unit) {

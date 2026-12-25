@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goreecloud.dav.connect.engine.Conflict
 import com.goreecloud.dav.connect.engine.Counts
@@ -96,8 +93,8 @@ class GalleryTest {
     @Composable
     private fun Framed(tab: String, spots: Spots = remember { Spots() }, content: @Composable (PaddingValues) -> Unit) = GoreeFrostedGlass(true) {
         GoreeEdgeToEdgeNavigation(listOf(
-            GoreeDestination("sync", "Sync") { Icon(Icons.sync, null, Modifier.size(22.dp)) }, GoreeDestination("activity", "Activity") { Icon(Icons.list, null, Modifier.spot(spots, Spot.ACTIVITY).size(22.dp)) },
-            GoreeDestination("settings", "Settings") { Icon(Icons.gear, null, Modifier.size(22.dp)) }), tab, {}, content = content)
+            GoreeDestination("sync", "Sync") { TabIcon(Icons.sync) }, GoreeDestination("activity", "Activity") { TabIcon(Icons.list, Modifier.spot(spots, Spot.ACTIVITY)) },
+            GoreeDestination("settings", "Settings") { TabIcon(Icons.gear) }), tab, {}, content = content)
     }
 
     private val addresses = fine.places.filter { it.chosen }.map { it.there.address }.toSet()
@@ -113,7 +110,7 @@ class GalleryTest {
             show("02-choose", dark) { Box(Modifier.navigationBarsPadding()) { ChooseStep(four, addresses, { _, _ -> }, ::nothing) } }
             show("03-allow", dark) { Box(Modifier.navigationBarsPadding()) { AllowStep(Permit.ALLOWED, Permit.OPEN, Permit.OPEN, Kind.entries.toSet(), {}, ::nothing, ::nothing, ::nothing) } }
             show("04-keep", dark) { Box(Modifier.navigationBarsPadding()) { KeepStep(true, {}, "Look every hour", ::nothing, false, ::nothing, ::nothing, ::nothing) } }
-            show("05-first-sync", dark) { Box(Modifier.navigationBarsPadding()) { FirstSyncScreen(fine.copy(places = listOf(family, school.copy(synced = null), work.copy(synced = null), people.copy(synced = null)), progress = Progress(school.there.address, 40, 120), working = true), ::nothing, ::nothing) } }
+            show("05-first-sync", dark) { Box { FirstSyncScreen(fine.copy(places = listOf(family, school.copy(synced = null), work.copy(synced = null), people.copy(synced = null)), progress = Progress(school.there.address, 40, 120), working = true), ::nothing, ::nothing) } }
             show("06-ready", dark) { Box(Modifier.navigationBarsPadding()) { ReadyScreen(fine.copy(places = four), ::nothing, ::nothing) } }
             show("07-main", dark) { Framed("sync") { MainScreen(fine, now, it, ::nothing, { _, _ -> }, {}) } }
             for (tip in 0..2) show("08-tip-${tip + 1}", dark) { val spots = remember { Spots() }; Framed("sync", spots) { MainScreen(fine, now, it, ::nothing, { _, _ -> }, {}, spots) }; TipOver(tip, spots, ::nothing, ::nothing) }
@@ -124,7 +121,7 @@ class GalleryTest {
             show("13-timing", dark) { Framed("settings") { TimingScreen(true, {}, 60, {}, false, ::nothing, it, ::nothing) } }
             show("14-not-allowed", dark) { Box(Modifier.navigationBarsPadding()) { AllowStep(Permit.REFUSED, Permit.ALLOWED, Permit.OPEN, Kind.entries.toSet(), {}, ::nothing, ::nothing, ::nothing) } }
             show("15-nothing-yet", dark) { Box(Modifier.navigationBarsPadding()) { NothingYetScreen("dav.example.com", ::nothing, ::nothing, false) } }
-            show("16-no-connection", dark) { Box(Modifier.navigationBarsPadding()) { FirstSyncScreen(fine.copy(places = listOf(family, school.copy(synced = null, stopped = Why.OFFLINE))), ::nothing, ::nothing) } }
+            show("16-no-connection", dark) { Box { FirstSyncScreen(fine.copy(places = listOf(family, school.copy(synced = null, stopped = Why.OFFLINE))), ::nothing, ::nothing) } }
         }
         show("20-password") { Box(Modifier.navigationBarsPadding()) { SignInScreen(SigningIn.Failed(wordsFor(com.goreecloud.dav.connect.engine.SignInProblem.REFUSED)), "dav.example.com", {}, { _, _, _ -> }, ::nothing, startWithPassword = true) } }
         show("21-needs-you") { Framed("sync") { MainScreen(fine.copy(conflicts = listOf(conflict)), now, it, ::nothing, { _, _ -> }, {}) } }
@@ -136,11 +133,9 @@ class GalleryTest {
         show("25-report") { Framed("settings") { ReportScreen("DAV Connect 0.1.0, Android 16, made-up phone", it, ::nothing, { _, _ -> }, {}) } }
         show("26-help") { Framed("settings") { HelpScreen(it, ::nothing) } }
         show("27-about") { Framed("settings") { AboutScreen("0.1.0", it, ::nothing, ::nothing) } }
-        for ((name, screen) in listOf<Pair<String, @Composable (PaddingValues) -> Unit>>(
-            "main" to { MainScreen(fine, now, it, ::nothing, { _, _ -> }, {}) },
-            "conflict" to { ConflictScreen(1, conflict, questionOf(conflict, "Family", zone) { t -> timeOf(t, zone) }, zone, now, it, false, null, ::nothing, {}, ::nothing) },
-            "settings" to { SettingsScreen(login, SettingsWords("When something changes, and every hour", "Off. This app has no AI features yet", "Allowed"), true, true, {}, it, {}, ::nothing, ::nothing) }))
-            show("30-large-$name", scale = 1.6f) { Framed("sync", content = screen) }
+        show("30-large-main", scale = 1.6f) { Framed("sync") { MainScreen(fine, now, it, ::nothing, { _, _ -> }, {}) } }
+        show("30-large-conflict", scale = 1.6f) { Framed("sync") { ConflictScreen(1, conflict, questionOf(conflict, "Family", zone) { t -> timeOf(t, zone) }, zone, now, it, false, null, ::nothing, {}, ::nothing) } }
+        show("30-large-settings", scale = 1.6f) { Framed("settings") { SettingsScreen(login, SettingsWords("When something changes, and every hour", "Off. This app has no AI features yet", "Allowed"), true, true, {}, it, {}, ::nothing, ::nothing) } }
         show("31-large-choose", scale = 1.6f) { Box(Modifier.navigationBarsPadding()) { ChooseStep(four, addresses, { _, _ -> }, ::nothing) } }
         show("32-large-tip", scale = 1.6f) { val spots = remember { Spots() }; Framed("sync", spots) { MainScreen(fine, now, it, ::nothing, { _, _ -> }, {}, spots) }; TipOver(1, spots, ::nothing, ::nothing) }
         widgets()

@@ -10,7 +10,7 @@ None of this exists yet. The order can change.
 | Management API and command line | Everything a person can do in the interface also works from scripts |
 | Settings for AI | A place to connect a GoreeCloud AI server or an OpenRouter key, off by default. DAV has no AI feature, and says so there |
 | DAV Admin | A web interface for collections, devices, permissions, history and backups, usable by keyboard and screen reader |
-| Screens of DAV Connect | The approved screens, a first-run setup and tips work on a phone, in light and dark, with a keyboard and a screen reader. Syncing itself already works |
+| DAV Connect on a real phone | Signing in through the live Identity, syncing on time and the widgets are tried on a phone with made-up data. Then a screen reader and a keyboard |
 | Tasks in DAV Connect | Tasks sync both ways like events |
 | Device setup | A code that works once and expires |
 | Sharing between servers | Only with servers that both sides allowed, without loops |
@@ -19,4 +19,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.14. Last edited: 2026-12-25T20:16:54Z.
+Internal document revision: rev.15. Last edited: 2026-12-25T22:00:00Z.
