@@ -160,7 +160,7 @@ class BackgroundTest {
         assertNull(runBlocking { connect.sync() })
         assertEquals("${Calendars.CAL_ACCESS_READ}", one(Calendars.CONTENT_URI, Calendars.CALENDAR_ACCESS_LEVEL, "${Calendars._ID}=$calendarId"))
         val mine = "${RawContacts.ACCOUNT_NAME}='${bookAccount!!.name}' AND ${RawContacts.ACCOUNT_TYPE}='${bookAccount!!.type}'"
-        fun readOnly() = one(RawContacts.CONTENT_URI, RawContacts.RAW_CONTACT_IS_READ_ONLY, mine) == "1"
+        fun readOnly() = one(Data.CONTENT_URI, Data.IS_READ_ONLY, mine) == "1"
         assertTrue(readOnly())
         there = listOf(calendar, book)
         assertNull(runBlocking { connect.sync() })
