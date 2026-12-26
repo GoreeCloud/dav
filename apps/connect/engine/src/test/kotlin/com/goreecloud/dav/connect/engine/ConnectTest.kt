@@ -139,14 +139,14 @@ class ConnectTest {
         calendar["Dentist"].change("Dentist at eleven")
         assertNull(connect.sync())
         val asked = connect.conflicts().single()
-        assertEquals(Someone("Anna López", "tablet"), asked.who)
+        assertEquals(Someone("Anna López", "tablet"), asked.who?.copy(at = null))
 
         // It changes once more before the person decides, this time from the spare phone.
         server.connect("spare").use { CollectionSync(events.address, events.open(it), tablet, conflicts).run() }
         tablet["Dentist at ten"].change("Dentist at twelve")
         server.connect("spare").use { CollectionSync(events.address, events.open(it), tablet, conflicts).run() }
         assertEquals(Outcome.CHANGED_AGAIN, connect.decide(asked, Choice.MINE))
-        assertEquals(Someone("Anna López", "spare"), connect.conflicts().single().who)
+        assertEquals(Someone("Anna López", "spare"), connect.conflicts().single().who?.copy(at = null))
     }
 
     @Test
