@@ -5,7 +5,9 @@ import android.Manifest
 import android.accounts.AccountManager
 import android.app.job.JobScheduler
 import android.content.ContentUris
+import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
@@ -25,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 import java.net.URI
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -60,6 +63,7 @@ class BackgroundTest {
 
     @After
     fun end() {
+        Timing(context).rightAway = true
         Background.stop(context)
         // A stopped sync still finishes its step, and that needs the files that are closed below.
         runBlocking { connect.rest() }
@@ -148,6 +152,51 @@ class BackgroundTest {
         runBlocking { connect.rest() }
         Background.soon(context)
         soon("a sync after the stopped one") { ended.get() == 3 }
+    }
+
+    /** Android also asks for a sync on its own shortly after a calendar or address book was made. */
+    private fun onlyWhatIsPlannedHere() {
+        Timing(context).rightAway = false
+        Background.stop(context)
+        runBlocking { connect.rest() }
+    }
+
+    /** On a real phone the private network was up only after the first look, and the next one came more than an hour later. */
+    @Test
+    fun withoutAConnectionTheHourlySyncTriesAgainSoon() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        ready()
+        onlyWhatIsPlannedHere()
+        Background.start(context)
+        val without = AtomicInteger()
+        looking = {
+            without.incrementAndGet()
+            throw IOException("made-up: no connection yet")
+        }
+        // Closing it before the answer is read would end the command too early.
+        val answer = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("cmd jobscheduler run -f ${context.packageName} ${Background.HOURLY}")).use { it.readBytes().decodeToString() }
+        soon("the look without a connection, after \"${answer.trim()}\",", 60) { without.get() > 0 }
+        soon("another try", 20) { jobs.getPendingJob(Background.SOON) != null }
+        assertEquals(Background.MOMENT, jobs.getPendingJob(Background.SOON)?.minLatencyMillis)
+        val with = AtomicInteger()
+        looking = { with.incrementAndGet() }
+        soon("the try that works", 300) { with.get() > 0 }
+        soon("no more tries", 20) { jobs.getPendingJob(Background.SOON) == null }
+    }
+
+    @Test
+    fun aRestartOfThePhoneLeadsToASync() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        ready()
+        onlyWhatIsPlannedHere()
+        val restarted = Restarted()
+        restarted.onReceive(context, Intent("com.example.SOMETHING_ELSE"))
+        assertNull(jobs.getPendingJob(Background.SOON))
+        restarted.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(Background.MOMENT, jobs.getPendingJob(Background.SOON)?.minLatencyMillis)
+        val found = context.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName), 0)
+        assertTrue(found.any { it.activityInfo.name == Restarted::class.java.name && !it.activityInfo.exported })
     }
 
     @Test

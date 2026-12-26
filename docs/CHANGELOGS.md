@@ -8,6 +8,7 @@ There is no release yet.
 - **A conflict says whose change the other one was.** It names the person, or one's own other device. The devices of others are not told. Changes from before this update have no name.
 - When a calendar app does not write down when an entry was changed, the conflict shows when the change reached the server. Both versions stand at the same height.
 - **Something changed during a sync no longer stops that sync.** It finishes, and one more follows. Before, it began again, and the list of what came and went could miss an entry. Nothing was lost.
+- **After a restart of the phone the app syncs within minutes.** If the server cannot be reached at that moment, such as when a private network starts later than the phone, it tries again after a minute and then less and less often. Before, the next look could be almost two hours later.
 - The server answers both questions for a signed-in device, and only about calendars that it may read. An administrator can say what people are called with `dav-admin SETTINGS call PERSON NAME`; without that it is the account name. DAV gets no names from GoreeCloud Identity.
 - `dav-admin SETTINGS changes` shows which person and device made each change.
 - Updating keeps what is there, on the server and in the app.
