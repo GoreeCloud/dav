@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <string name="connect_account_label">GoreeCloud DAV Connect</string>
+    <string name="connect_account_label">DAV Connect</string>
     <string name="connect_book_label">DAV Connect address book</string>
     <!-- Kinds of accounts have one owner on a phone. A test version of the app needs its own. -->
     <string name="connect_account_type" translatable="false">com.goreecloud.dav.connect</string>
