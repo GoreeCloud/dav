@@ -63,6 +63,7 @@ class BackgroundTest {
 
     @After
     fun end() {
+        Timing(context).rightAway = true
         Background.stop(context)
         // A stopped sync still finishes its step, and that needs the files that are closed below.
         runBlocking { connect.rest() }
@@ -153,11 +154,19 @@ class BackgroundTest {
         soon("a sync after the stopped one") { ended.get() == 3 }
     }
 
+    /** Android also asks for a sync on its own shortly after a calendar or address book was made. */
+    private fun onlyWhatIsPlannedHere() {
+        Timing(context).rightAway = false
+        Background.stop(context)
+        runBlocking { connect.rest() }
+    }
+
     /** On a real phone the private network was up only after the first look, and the next one came more than an hour later. */
     @Test
     fun withoutAConnectionTheHourlySyncTriesAgainSoon() {
         val jobs = context.getSystemService(JobScheduler::class.java)
         ready()
+        onlyWhatIsPlannedHere()
         Background.start(context)
         val without = AtomicInteger()
         looking = {
@@ -180,6 +189,7 @@ class BackgroundTest {
     fun aRestartOfThePhoneLeadsToASync() {
         val jobs = context.getSystemService(JobScheduler::class.java)
         ready()
+        onlyWhatIsPlannedHere()
         val restarted = Restarted()
         restarted.onReceive(context, Intent("com.example.SOMETHING_ELSE"))
         assertNull(jobs.getPendingJob(Background.SOON))
