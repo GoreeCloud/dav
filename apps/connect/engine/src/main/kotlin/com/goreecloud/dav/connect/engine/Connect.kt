@@ -225,6 +225,9 @@ class Connect(
         secrets.write(LOGIN, null)
     }
 
+    /** Waits until nothing is running any more, also not a sync that was just stopped. */
+    internal suspend fun rest() = alone { }
+
     private suspend fun <T> alone(block: suspend () -> T): T = one.withLock { withContext(Dispatchers.IO) { block() } }
 
     private fun quietly(block: () -> Unit) = try { block() } catch (_: IOException) { }

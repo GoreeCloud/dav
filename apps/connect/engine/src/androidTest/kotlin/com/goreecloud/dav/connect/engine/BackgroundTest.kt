@@ -58,6 +58,8 @@ class BackgroundTest {
     @After
     fun end() {
         Background.stop(context)
+        // A stopped sync still finishes its step, and that needs the files that are closed below.
+        runBlocking { connect.rest() }
         Connect.here = null
         phone.leave()
         Vault(context).write("login", null)
