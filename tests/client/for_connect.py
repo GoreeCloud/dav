@@ -36,7 +36,13 @@ for kind, name, title, may in (("calendar", "family", "Family", "full"), ("calen
                                ("calendar", "old", "Old calendar", "full"), ("contacts", "people", "People", "full")):
     do("add", kind, f"cleo/{name}", title)
     do("allow", "cleo", f"cleo/{name}", may)
-cleo = {"cleo": do("add-device", "cleo", "phone", "full")["password"]}
+# Dora has nothing of her own. She may use one calendar of Anna's and look into another.
+for kind, name in (("calendar", "club"), ("calendar", "plan")):
+    do("add", kind, f"anna/{name}", name.title())
+    do("allow", "anna", f"anna/{name}", "full")
+do("allow", "dora", "anna/club", "full")
+do("allow", "dora", "anna/plan", "read")
+cleo = {name: do("add-device", name, "phone", "full")["password"] for name in ("cleo", "dora")}
 print(json.dumps(cleo | {name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
                   for name in ("phone", "tablet", "watch", "spare", "leaver")}))
 """

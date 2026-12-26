@@ -62,6 +62,9 @@ class PolicyRights(BaseRights):
         return self._gate.allowed(account=parts[0], collection=parts[1], actor=user,
                                   device=caller[1], limit=caller[2], now=self._clock())
 
+    def collections(self):
+        return self._gate.collections()
+
     def authorization(self, user, user_groups, path):
         caller, path = _CALLER.get(), path.strip("/")
         if not user or caller is None or caller[0] != user:

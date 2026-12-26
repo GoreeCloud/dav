@@ -11,6 +11,7 @@ import at.bitfire.davdroid.resource.remote.WebDavCollection
 import at.bitfire.davdroid.resource.remote.WebDavCollection.Capabilities
 import at.bitfire.davdroid.resource.remote.WebDavCollection.MultiGetItem
 import com.goreecloud.dav.connect.engine.Conflict.Kind
+import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.http.Url
 import io.ktor.http.content.TextContent
@@ -512,6 +513,36 @@ class SyncTest {
         val watch = server.connect("watch")
         assertTrue(discover(watch, server.url).let { all -> all.size == found.size && all.none { it.mayWrite } })
         watch.close()
+    }
+
+    @Test
+    fun `a calendar of somebody else is found and works both ways`() = runBlocking {
+        val http = server.connect("dora", user = "dora")
+        val found = discover(http, server.url)
+        assertEquals(mapOf("/dora/anna~club/" to true, "/dora/anna~plan/" to false), found.associate { it.address.encodedPath to it.mayWrite })
+        assertEquals(setOf("Club", "Plan"), found.map { it.name }.toSet())
+
+        suspend fun sync(there: RemoteCollection, from: HttpClient, calendar: Memory, conflicts: Conflicts) =
+            CollectionSync(there.address, there.open(from), calendar, conflicts).run().also { assertNull(it.stopped); assertEquals(emptyList<Problem>(), it.problems) }
+        val hers = found.single { it.name == "Club" }
+        val own = server.connect("phone")
+        val annas = discover(own, server.url).single { it.name == "Club" }
+        assertEquals("/anna/club/", annas.address.encodedPath)
+        val dora = Memory(false)
+        val anna = Memory(false)
+        StoredConflicts(RuntimeEnvironment.getApplication(), null).use { conflicts ->
+            dora.write("Match")
+            assertEquals(Counts(added = 1), sync(hers, http, dora, conflicts).sent)
+            assertEquals(Counts(added = 1), sync(annas, own, anna, conflicts).received)
+            anna["Match"].change("Match moved")
+            sync(annas, own, anna, conflicts)
+            assertEquals(Counts(changed = 1), sync(hers, http, dora, conflicts).received)
+            dora["Match moved"].delete()
+            assertEquals(Counts(deleted = 1), sync(hers, http, dora, conflicts).sent)
+            assertEquals(Counts(deleted = 1), sync(annas, own, anna, conflicts).received)
+        }
+        http.close()
+        own.close()
     }
 
     @Test

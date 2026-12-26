@@ -29,12 +29,13 @@ GATE = "services/dav_policy/policy_gate.py"
 KEPT = "services/dav_policy/kept_versions.py"
 BACK = "services/dav_policy/going_back.py"
 NAMES = "services/dav_policy/dav_observation.py"
+SHARED = "services/dav_policy/shared_with_me.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {MODULE: ["guarded_restore", "attempted_restore", "deleted_restore"],
          ATTEMPTS: ["attempted_restore"], ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
          API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
-         BACK: ["going_back"], NAMES: ["going_back"],
+         BACK: ["going_back"], NAMES: ["going_back"], SHARED: ["shared_with_me"],
          COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # These start whole servers. Of the others they come last.
 SLOW = {"server", "snapshot_copy", "going_back"}
@@ -131,6 +132,16 @@ CASES = {
         if self._missing(user, path, "delete"):""", "        if False:"),
     "a device restores without the permission": (
         ENGINE, '        if self._missing(user, path, "recover", *["delete"] * removes):', "        if False:"),
+    "a guest deletes without the permission": (
+        ENGINE, "        share = self._sharing.sharing_collection_resolver(path, user, set())\n",
+        "        share = self._sharing.sharing_collection_resolver(path, user, set())\n        if share:\n            return False\n"),
+    "somebody with only shared calendars finds nothing": (ENGINE, "            if there is None:\n", "            if False:\n"),
+    "a shared calendar shows without the permission": (SHARED, ' or "read" not in self._rights.actions(user, path)', ""),
+    "one's own calendar shows twice": (SHARED, "account == user or ", ""),
+    "somebody enters through another person's folder": (SHARED, " or parts[1] != user", ""),
+    "a guest renames a calendar": (SHARED, '"Permissions": "rwp"', '"Permissions": "rw"'),
+    "anybody shares through the engine": (SHARED, "        return httputils.METHOD_NOT_ALLOWED", "        return 200, {}, None, None"),
+    "an unclear policy breaks the list": (GATE, "            return self._store.collections()\n        except Exception:", "            return self._store.collections()\n        except KeyError:"),
     "a reading device may write": (ACCESS, '"w" * ("write" in allowed)', '"w" * ("read" in allowed)'),
     "a device sees collections that it may not read": (ACCESS, '"r" * ("read" in allowed)', '"r"'),
     "an app deletes a whole calendar": (ACCESS, '"permit_delete_collection": "False"', '"permit_delete_collection": "True"'),
@@ -245,7 +256,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             names = {file: file.stem.removeprefix("test_") for file in files}
             files.sort(key=lambda file: (names[file] not in FIRST.get(module, ()), names[file] in SLOW))

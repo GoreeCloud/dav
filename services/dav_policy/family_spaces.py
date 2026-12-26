@@ -102,6 +102,11 @@ class FamilyPolicyStore:
             raise ValueError("pending fixture revocation")
         return self._load(db, scope)
 
+    def collections(self):
+        """Every collection with a policy, as (account, collection). Says nothing about who may use it."""
+        with closing(self.journal._connect()) as db:
+            return db.execute("SELECT DISTINCT account,collection FROM family_policies ORDER BY account,collection").fetchall()
+
     def current(self, account, collection, *, require_clear=False):
         with closing(self.journal._connect()) as db:
             db.execute("BEGIN")

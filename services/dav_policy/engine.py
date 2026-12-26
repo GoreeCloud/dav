@@ -35,6 +35,7 @@ from radicale.app.put import prepare
 from .access import PolicyRights
 from .dav_observation import _scope
 from .kept_versions import NotKept
+from .shared_with_me import SharedWithMe
 from .write_fence import PLAN
 
 _PREFIX = ".Radicale.tmp-restore-"
@@ -56,6 +57,21 @@ def _only_when_kept(change):
 class DavEngine(Application):
     do_PUT = _only_when_kept(Application.do_PUT)
 
+    def __init__(self, configuration):
+        super().__init__(configuration)
+        if isinstance(self._rights, PolicyRights):
+            self._sharing = SharedWithMe(self._rights, self._rights.collections)
+
+    def do_PROPFIND(self, environ, base_prefix, path, user, user_groups, request_info):
+        # Somebody who only has calendars of others has no folder yet, and an app would find nothing.
+        if user and path == f"/{user}/" and isinstance(self._rights, PolicyRights):
+            with self._storage.acquire_lock("r", user):
+                there = next(iter(self._storage.discover(path)), None)
+            if there is None:
+                with self._storage.acquire_lock("w", user):
+                    self._storage.create_collection(path)
+        return super().do_PROPFIND(environ, base_prefix, path, user, user_groups, request_info)
+
     def create_collection(self, account, collection, tag, name):
         """For an administrator on this computer. No request leads here."""
         path = _scope(account, collection)
@@ -67,7 +83,10 @@ class DavEngine(Application):
 
     def _missing(self, user, path, *actions):
         """True when family permissions apply and do not include all of these."""
-        return isinstance(self._rights, PolicyRights) and not set(actions) <= self._rights.actions(user, path)
+        if not isinstance(self._rights, PolicyRights):
+            return False
+        share = self._sharing.sharing_collection_resolver(path, user, set())
+        return not set(actions) <= self._rights.actions(user, share["PathMapped"] if share else path)
 
     @_only_when_kept
     def do_DELETE(self, environ, base_prefix, path, user, user_groups, request_info):

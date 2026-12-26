@@ -28,7 +28,7 @@ status_path = "{folder}/status/"
 [pair calendar]
 a = "local_calendar"
 b = "dav_calendar"
-collections = ["home"]
+collections = ["{calendar}"]
 conflict_resolution = null
 
 [storage local_calendar]
@@ -62,12 +62,12 @@ password = "{password}"
 
 
 class Device:
-    def __init__(self, folder, program, url, made):
+    def __init__(self, folder, program, url, made, calendar="home"):
         self.folder, self.program = folder, program
-        self.home, self.people = folder / "calendars/home", folder / "contacts/people"
+        self.home, self.people = folder / "calendars" / calendar, folder / "contacts/people"
         folder.mkdir()
         self.config = folder / "config"
-        self.config.write_text(CONFIG.format(folder=folder, url=url, **made))
+        self.config.write_text(CONFIG.format(folder=folder, url=url, calendar=calendar, **made))
         self.config.chmod(0o600)
 
     def run(self, *arguments, answer="", fails=False):
@@ -179,6 +179,27 @@ def use(admin, vdirsyncer, root, url):
     phone.sync()
     watch.sync(fails=True)
     expect("a withdrawn device gets nothing new", "d" in watch.items(), False)
+
+    # Ben has no calendar of his own. Anna's appears among his as soon as he may use it.
+    admin("allow", "ben", "anna/home", "full")
+    admin("add", "contacts", "ben/people", "People")
+    admin("allow", "ben", "ben/people", "full")
+    ben = Device(root / "ben", vdirsyncer, url, admin("add-device", "ben", "phone", "full"), calendar="anna~home")
+    found = ben.run("discover", answer="y\n" * 10)
+    expect("another person's app finds the shared calendar, and only that", ('"anna~home"' in found, "private" in found), (True, False))
+    ben.sync()
+    now = {"a": "Dentist moved", "b": "Phone", "d": "Secret party"}
+    expect("and gets what is in it", ben.items(), now)
+    (ben.home / "g.ics").write_text(EVENT.format("g", "From Ben", ""), newline="")
+    ben.file("d").unlink()
+    ben.sync()
+    phone.sync()
+    expect("both change the same calendar", phone.items(), {"a": "Dentist moved", "b": "Phone", "g": "From Ben", "u": "Uncle"})
+    admin("withdraw", "ben", "anna/home")
+    (phone.home / "h.ics").write_text(EVENT.format("h", "Not for Ben", ""), newline="")
+    phone.sync()
+    ben.sync(fails=True)
+    expect("without the permission nothing new arrives", "h" in ben.items(), False)
 
 
 if __name__ == "__main__":
