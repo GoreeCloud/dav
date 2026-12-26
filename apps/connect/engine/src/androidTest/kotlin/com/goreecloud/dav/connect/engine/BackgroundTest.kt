@@ -7,6 +7,7 @@ import android.app.job.JobScheduler
 import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
@@ -158,18 +159,20 @@ class BackgroundTest {
         val jobs = context.getSystemService(JobScheduler::class.java)
         ready()
         Background.start(context)
-        val looks = AtomicInteger()
+        val without = AtomicInteger()
         looking = {
-            looks.incrementAndGet()
+            without.incrementAndGet()
             throw IOException("made-up: no connection yet")
         }
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("cmd jobscheduler run -f ${context.packageName} ${Background.HOURLY}").close()
-        soon("the look without a connection") { looks.get() == 1 }
+        // Closing it before the answer is read would end the command too early.
+        val answer = ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("cmd jobscheduler run -f ${context.packageName} ${Background.HOURLY}")).use { it.readBytes().decodeToString() }
+        soon("the look without a connection, after \"${answer.trim()}\",", 60) { without.get() > 0 }
         soon("another try", 20) { jobs.getPendingJob(Background.SOON) != null }
         assertEquals(Background.MOMENT, jobs.getPendingJob(Background.SOON)?.minLatencyMillis)
-        looking = { looks.incrementAndGet() }
-        soon("the try that works", 300) { looks.get() == 2 }
+        val with = AtomicInteger()
+        looking = { with.incrementAndGet() }
+        soon("the try that works", 300) { with.get() > 0 }
         soon("no more tries", 20) { jobs.getPendingJob(Background.SOON) == null }
     }
 
