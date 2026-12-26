@@ -99,11 +99,11 @@ private fun content(name: String, text: String) =
 
 /** Keeps conflicts in a file that only this app can read, for a year after they were settled. */
 class StoredConflicts(context: Context, name: String? = "conflicts.db", private val now: () -> Instant = Instant::now) :
-    SQLiteOpenHelper(context, name, null, 2), Conflicts {
+    SQLiteOpenHelper(context, name, null, 3), Conflicts {
 
     override fun onCreate(db: SQLiteDatabase) = db.execSQL(
         "CREATE TABLE conflict (id INTEGER PRIMARY KEY AUTOINCREMENT, collection TEXT NOT NULL, file TEXT NOT NULL, " +
-                "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT, who TEXT, who_device TEXT)"
+                "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT, who TEXT, who_device TEXT, who_at INTEGER)"
     )
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -111,6 +111,8 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
             db.execSQL("ALTER TABLE conflict ADD COLUMN who TEXT")
             db.execSQL("ALTER TABLE conflict ADD COLUMN who_device TEXT")
         }
+        if (old < 3)
+            db.execSQL("ALTER TABLE conflict ADD COLUMN who_at INTEGER")
     }
 
     override suspend fun notice(conflict: Conflict) {
@@ -130,14 +132,14 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
 
     override suspend fun open(): List<Conflict> =
         readableDatabase.rawQuery(
-            "SELECT collection, file, kind, mine, theirs, their_etag, noticed, id, who, who_device FROM conflict WHERE settled IS NULL ORDER BY noticed, id", null
+            "SELECT collection, file, kind, mine, theirs, their_etag, noticed, id, who, who_device, who_at FROM conflict WHERE settled IS NULL ORDER BY noticed, id", null
         ).use { row ->
             buildList {
                 while (row.moveToNext())
                     add(Conflict(
                         row.getString(0), row.getString(1), Conflict.Kind.valueOf(row.getString(2)),
                         row.getString(3), row.getString(4), row.getString(5), Instant.ofEpochMilli(row.getLong(6)), row.getLong(7),
-                        row.getString(8)?.let { Someone(it, row.getString(9)) }
+                        row.getString(8)?.let { Someone(it, row.getString(9), if (row.isNull(10)) null else Instant.ofEpochMilli(row.getLong(10))) }
                     ))
             }
         }
@@ -171,6 +173,7 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
         put("noticed", conflict.noticed.toEpochMilli())
         put("who", conflict.who?.name)
         put("who_device", conflict.who?.device)
+        put("who_at", conflict.who?.at?.toEpochMilli())
     }
 
     private companion object {

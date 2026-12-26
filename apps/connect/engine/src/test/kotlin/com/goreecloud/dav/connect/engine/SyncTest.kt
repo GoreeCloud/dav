@@ -31,6 +31,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.IOException
+import java.time.Duration
+import java.time.Instant
 import java.util.Optional
 
 /** Syncs phones that only exist in memory with the real DAV server. Made-up data only. */
@@ -548,13 +550,15 @@ class SyncTest {
             dora.write("Final")
             sync(hers, http, dora, conflicts)
             val file = dora["Final"].fileName!!
-            assertEquals(Someone("Dora"), lastChange(own, server.url, annas.address, file, "phone"))
+            val told = lastChange(own, server.url, annas.address, file, "phone")!!
+            assertEquals(Someone("Dora"), told.copy(at = null))
+            assertTrue(Duration.between(told.at, Instant.now()).abs() < Duration.ofMinutes(5))
             assertEquals("on this phone", null, lastChange(http, server.url, hers.address, file, "phone"))
-            assertEquals(Someone("Dora", "phone"), lastChange(http, server.url, hers.address, file, "tablet"))
+            assertEquals(Someone("Dora", "phone"), lastChange(http, server.url, hers.address, file, "tablet")?.copy(at = null))
             assertEquals(null, lastChange(own, server.url, annas.address, "no such one.ics", "phone"))
             dora["Final"].delete()
             sync(hers, http, dora, conflicts)
-            assertEquals("also a deletion", Someone("Dora"), lastChange(own, server.url, annas.address, file, "phone"))
+            assertEquals("also a deletion", Someone("Dora"), lastChange(own, server.url, annas.address, file, "phone")?.copy(at = null))
         }
         http.close()
         own.close()

@@ -78,7 +78,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          # No cache: this job does not need every library, and only the first one to finish may fill it.
+      # Only reads what "Connect" stored, also an older one, so that the library server is asked for little.
+      # It never stores: this job does not need every library, and only the first one to finish may fill it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.gradle/caches
+          key: setup-java-Linux-x64-gradle-${{ hashFiles('apps/connect/gradle/**', 'apps/connect/**/*.gradle.kts') }}
+          restore-keys: setup-java-Linux-x64-gradle-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.gradle/wrapper
+          key: setup-java-Linux-x64-gradle-wrapper-${{ hashFiles('**/gradle-wrapper.properties') }}
+          restore-keys: setup-java-Linux-x64-gradle-wrapper-
       - name: Get the reused parts of DAVx5
         run: imports/davx5/prepare.sh
       - name: Prepare the DAV server

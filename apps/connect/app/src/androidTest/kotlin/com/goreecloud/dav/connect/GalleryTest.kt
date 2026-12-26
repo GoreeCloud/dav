@@ -127,6 +127,11 @@ class GalleryTest {
         show("20-password") { Box(Modifier.navigationBarsPadding()) { SignInScreen(SigningIn.Failed(wordsFor(com.goreecloud.dav.connect.engine.SignInProblem.REFUSED)), "dav.example.com", {}, { _, _, _ -> }, ::nothing, startWithPassword = true) } }
         show("21-needs-you") { Framed("sync") { MainScreen(fine.copy(conflicts = listOf(conflict)), now, it, ::nothing, { _, _ -> }, {}) } }
         show("22-waiting") { Framed("sync") { MainScreen(fine.copy(places = fine.places.map { p -> p.copy(stopped = Why.OFFLINE.takeIf { p.chosen }) }), now, it, ::nothing, { _, _ -> }, {}) } }
+        // An app that does not write down when it changed something: once with the time of the server, once without any.
+        for ((name, at) in listOf("28-server-time" to now.minusSeconds(3000), "29-no-time" to null)) {
+            val bare = conflict.copy(theirs = conflict.theirs!!.lines().filter { !it.startsWith("LAST-MODIFIED") }.joinToString("\n"), who = Someone("Anna", at = at))
+            show(name) { Framed("sync") { ConflictScreen(1, bare, questionOf(bare, "Family", zone) { t -> timeOf(t, zone) }, zone, now, it, false, null, ::nothing, {}, ::nothing) } }
+        }
         val deleted = conflict.copy(kind = Conflict.Kind.DELETED_THERE, theirs = null)
         show("23-deleted-there") { Framed("sync") { ConflictScreen(2, deleted, questionOf(deleted, "Family", zone) { t -> timeOf(t, zone) }, zone, now, it, false, null, ::nothing, {}, ::nothing) } }
         val refused = conflict.copy(kind = Conflict.Kind.NOT_ALLOWED, theirs = null)

@@ -6,6 +6,7 @@ There is no release yet.
 
 - **DAV Connect says who shares a calendar,** such as "Shared by Anna", and which of one's own calendars others can change.
 - **A conflict says whose change the other one was.** It names the person, or one's own other device. The devices of others are not told. Changes from before this update have no name.
+- When a calendar app does not write down when an entry was changed, the conflict shows when the change reached the server. Both versions stand at the same height.
 - The server answers both questions for a signed-in device, and only about calendars that it may read. An administrator can say what people are called with `dav-admin SETTINGS call PERSON NAME`; without that it is the account name. DAV gets no names from GoreeCloud Identity.
 - `dav-admin SETTINGS changes` shows which person and device made each change.
 - Updating keeps what is there, on the server and in the app.
