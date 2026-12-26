@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
+import android.view.KeyEvent
 import androidx.core.content.contentValuesOf
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -51,6 +52,17 @@ class FirstStartTest {
     private fun find(text: String, seconds: Long = 15): UiObject2 = device.wait(Until.findObject(By.text(text)), seconds * 1_000) ?: throw AssertionError("“$text” is not on the screen")
     private fun tap(text: String) = find(text).click()
     private fun tapSpoken(text: String) = (device.wait(Until.findObject(By.desc(text)), 15_000) ?: throw AssertionError("“$text” is not on the screen")).click()
+
+    /** On a real phone the keyboard and the buttons once left no room for the password. */
+    @Test
+    fun theKeyboardLeavesRoomForThePassword() {
+        open()
+        tap("Use a device password instead")
+        tapSpoken("Your name on this server")
+        Thread.sleep(1_500)
+        device.pressKeyCode(KeyEvent.KEYCODE_TAB)
+        tapSpoken("Device password")
+    }
 
     @Test
     fun aWrongAddressIsExplained() {

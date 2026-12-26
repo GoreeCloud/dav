@@ -36,7 +36,7 @@ ci/setup.sh .work
 | --- | --- |
 | `services/dav_policy` | Our own code: history, restore, device passwords, permissions, export |
 | `apps/cli` | Two small commands that read test files |
-| `apps/connect` | DAV Connect, the Android app. It works on an emulator and is not released |
+| `apps/connect` | DAV Connect, the Android app. It works on an emulator and was tried on one real phone. It is not released |
 | `imports/radicale` | How the engine is built from upstream |
 | `imports/davx5` | What DAV Connect reuses from DAVx5, and our changes |
 | `deploy/container` | The development container |

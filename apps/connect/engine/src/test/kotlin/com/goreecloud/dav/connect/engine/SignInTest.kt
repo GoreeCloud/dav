@@ -116,7 +116,7 @@ class SignInTest {
         val (query, pending) = begin()
         assertEquals(listOf("code", "dav-connect-android", redirect, "S256", "240"),
             listOf("response_type", "client_id", "redirect_uri", "code_challenge_method", "max_age").map(query::get))
-        assertEquals(setOf("openid", "profile", "email", "dav.devices.manage"), query["scope"]!!.split(' ').toSet())
+        assertEquals("Identity refuses more than this", "openid dav.devices.manage", query["scope"])
         val restored = PendingSignIn.of(pending.toJson())
         assertEquals("survives the app being closed", pending, restored)
 

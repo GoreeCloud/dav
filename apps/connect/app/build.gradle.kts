@@ -23,6 +23,17 @@ android {
             resValue("string", "connect_account_type", "com.goreecloud.dav.connect.dev")
             resValue("string", "connect_book_type", "com.goreecloud.dav.connect.dev.book")
         }
+        // For trying the app on one phone with a test server in a private network. It has the real name, because
+        // GoreeCloud Identity answers only to that. The folder holds the test server's certificate; it is never in here.
+        providers.gradleProperty("dav.trial").orNull?.let { folder ->
+            create("trial") {
+                initWith(getByName("release"))
+                matchingFallbacks += "release"
+                signingConfig = signingConfigs.getByName("debug")
+                versionNameSuffix = "-trial"
+                sourceSets.getByName("trial").res.srcDir(folder)
+            }
+        }
     }
     compileOptions { isCoreLibraryDesugaringEnabled = true }
     buildFeatures {

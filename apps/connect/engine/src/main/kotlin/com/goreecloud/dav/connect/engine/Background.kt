@@ -16,6 +16,7 @@ import android.content.ContentProviderClient
 import android.content.Context
 import android.content.Intent
 import android.content.SyncResult
+import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,9 +61,14 @@ object Background {
             check(jobs(context).schedule(job(context, HOURLY).setPeriodic(wanted).build()) == JobScheduler.RESULT_SUCCESS)
     }
 
-    /** In a few seconds, because changes often come together. Without a connection as soon as there is one. */
-    fun soon(context: Context, wait: Long = 5_000) {
-        val job = job(context, SOON).setMinimumLatency(wait).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+    /**
+     * As soon as Android lets us, and without a connection as soon as there is one. Android itself first waits half a
+     * minute for more changes. An ordinary job would then wait again until several apps want something: on a real phone
+     * that took minutes, and it can take half an hour. With [wait] it is an ordinary job, for what is not urgent.
+     */
+    fun soon(context: Context, wait: Long = 0) {
+        val job = job(context, SOON).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+        if (wait == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) job.setExpedited(true) else job.setMinimumLatency(wait)
         check(jobs(context).schedule(job.build()) == JobScheduler.RESULT_SUCCESS)
     }
 

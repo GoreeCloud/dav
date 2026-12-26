@@ -88,7 +88,7 @@ class StateWidget : ConnectWidget()
 
 class SyncWidget : ConnectWidget() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == SYNC) Background.soon(context, 0) else super.onReceive(context, intent)
+        if (intent.action == SYNC) Background.soon(context) else super.onReceive(context, intent)
     }
 
     companion object {
