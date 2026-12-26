@@ -11,6 +11,7 @@ import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.AbstractThreadedSyncAdapter
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentProviderClient
 import android.content.Context
@@ -45,6 +46,9 @@ class Timing(context: Context) {
 object Background {
     internal const val HOURLY = 1
     internal const val SOON = 2
+
+    /** A connection is often back in a moment, such as a private network that starts a little later than the phone. */
+    internal const val MOMENT = 60_000L
 
     /** The job for a change on the phone that is running at this moment, and whether something changed since it began. */
     private var going: Any? = null
@@ -127,12 +131,16 @@ class SyncJob : JobService() {
             ensureActive()
             if (connect.login == null)
                 Background.stop(applicationContext)
-            val later = params.jobId == Background.SOON && stopped?.why in WAIT
+            val again = stopped?.why in WAIT
+            val hourly = params.jobId == Background.HOURLY
             // Asked first, because Android may take this service away as soon as the job is finished.
             val more = Background.ended(token)
-            jobFinished(params, later)
-            if (more && !later && connect.login != null)
-                Background.soon(applicationContext)
+            jobFinished(params, again && !hourly)
+            if (connect.login != null)
+                if (again && hourly)
+                    Background.soon(applicationContext, Background.MOMENT)      // and not only in an hour
+                else if (more && !again)
+                    Background.soon(applicationContext)
         }
         return true
     }
@@ -153,6 +161,14 @@ class SyncJob : JobService() {
     private companion object {
         /** These may be over in a moment. The others need the person, or the next hour. */
         val WAIT = setOf(Stopped.Why.OFFLINE, Stopped.Why.SERVER)
+    }
+}
+
+/** The phone was restarted. What waited is sent, and what others changed is fetched, without waiting for the hour. */
+class Restarted : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED && Timing(context).run { rightAway || everyMinutes > 0 })
+            Background.soon(context, Background.MOMENT)
     }
 }
 

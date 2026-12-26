@@ -5,6 +5,7 @@ import android.Manifest
 import android.accounts.AccountManager
 import android.app.job.JobScheduler
 import android.content.ContentUris
+import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
@@ -25,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 import java.net.URI
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -148,6 +150,40 @@ class BackgroundTest {
         runBlocking { connect.rest() }
         Background.soon(context)
         soon("a sync after the stopped one") { ended.get() == 3 }
+    }
+
+    /** On a real phone the private network was up only after the first look, and the next one came more than an hour later. */
+    @Test
+    fun withoutAConnectionTheHourlySyncTriesAgainSoon() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        ready()
+        Background.start(context)
+        val looks = AtomicInteger()
+        looking = {
+            looks.incrementAndGet()
+            throw IOException("made-up: no connection yet")
+        }
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("cmd jobscheduler run -f ${context.packageName} ${Background.HOURLY}").close()
+        soon("the look without a connection") { looks.get() == 1 }
+        soon("another try", 20) { jobs.getPendingJob(Background.SOON) != null }
+        assertEquals(Background.MOMENT, jobs.getPendingJob(Background.SOON)?.minLatencyMillis)
+        looking = { looks.incrementAndGet() }
+        soon("the try that works", 300) { looks.get() == 2 }
+        soon("no more tries", 20) { jobs.getPendingJob(Background.SOON) == null }
+    }
+
+    @Test
+    fun aRestartOfThePhoneLeadsToASync() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        ready()
+        val restarted = Restarted()
+        restarted.onReceive(context, Intent("com.example.SOMETHING_ELSE"))
+        assertNull(jobs.getPendingJob(Background.SOON))
+        restarted.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(Background.MOMENT, jobs.getPendingJob(Background.SOON)?.minLatencyMillis)
+        val found = context.packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName), 0)
+        assertTrue(found.any { it.activityInfo.name == Restarted::class.java.name && !it.activityInfo.exported })
     }
 
     @Test

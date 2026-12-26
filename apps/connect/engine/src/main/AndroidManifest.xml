@@ -23,6 +23,11 @@
     <!-- Only Android itself may talk to these. -->
     <application>
         <service android:name=".SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".Restarted" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".Accounts" android:exported="false">
             <intent-filter>
                 <action android:name="android.accounts.AccountAuthenticator" />
