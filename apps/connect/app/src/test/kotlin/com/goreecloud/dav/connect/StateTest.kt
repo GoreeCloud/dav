@@ -9,7 +9,9 @@ import com.goreecloud.dav.connect.engine.Progress
 import com.goreecloud.dav.connect.engine.RemoteCollection
 import com.goreecloud.dav.connect.engine.RemoteCollection.Kind
 import com.goreecloud.dav.connect.engine.Run
+import com.goreecloud.dav.connect.engine.Someone
 import com.goreecloud.dav.connect.engine.Stopped.Why
+import com.goreecloud.dav.connect.ui.detailOf
 import com.goreecloud.dav.connect.ui.lettersOf
 import com.goreecloud.dav.connect.ui.reportOf
 import com.goreecloud.dav.connect.ui.timingWords
@@ -113,6 +115,25 @@ class StateTest {
         ask(Conflict.Kind.DELETED_HERE, mine = null).let { assertEquals("Delete it everywhere" to "Keep it", it.keepMine to it.keepTheirs); assertNull(it.mine); assertFalse(it.both) }
         ask(Conflict.Kind.DELETED_THERE, theirs = null).let { assertEquals("Keep it" to "Leave it deleted", it.keepMine to it.keepTheirs) }
         ask(Conflict.Kind.NOT_ALLOWED, theirs = null).let { assertEquals("" to "Dentist could not be saved", it.keepMine to it.title); assertTrue("“Work”" in it.text) }
+    }
+
+    @Test
+    fun `whose it is and who changed it`() {
+        fun words(there: RemoteCollection, shown: Shown = fine) = detailOf(family.copy(there = there), shown)
+        val own = family.there
+        assertEquals(listOf("You can change it", "Everyone can change it", "Shared by Anna", "You can only look"),
+            listOf(own, own.copy(othersWrite = true), own.copy(by = "Anna", othersWrite = true), own.copy(by = "Anna", mayWrite = false)).map { words(it) })
+        val counted = fine.copy(counts = mapOf(people.there.address to 3))
+        assertEquals(listOf("3 contacts", "Shared by Ben"), listOf(people.there, people.there.copy(by = "Ben")).map { words(it, counted) })
+
+        fun ask(kind: Conflict.Kind, who: Someone?) = questionOf(conflict.copy(kind = kind, who = who), "Work", zone) { "" }
+        val anna = Someone("Anna")
+        val mine = Someone("Alex", "Pixel-9-0a4f")
+        assertEquals(listOf("Other device", "Anna", "Pixel 9"), listOf(null, anna, mine).map { ask(Conflict.Kind.CHANGED_TWICE, it).other })
+        assertEquals(listOf("On this phone and on another device,", "On this phone and by Anna,", "On this phone and on Pixel 9,"), listOf(null, anna, mine).map { ask(Conflict.Kind.CHANGED_TWICE, it).text.substringBefore(" before") })
+        assertEquals(listOf("But someone changed it on another device", "But Anna changed it", "But you changed it on Pixel 9"), listOf(null, anna, mine).map { ask(Conflict.Kind.DELETED_HERE, it).text.substringBefore(" before") })
+        assertEquals(listOf("Dentist was deleted elsewhere", "Dentist was deleted by Anna", "Dentist was deleted on Pixel 9"), listOf(null, anna, mine).map { ask(Conflict.Kind.DELETED_THERE, it).title })
+        assertEquals(listOf("phone", "DE2117", "Pixel 9 Pro"), listOf("phone", "DE2117-0a4a", "Pixel-9-Pro-00ff").map(::deviceWords))
     }
 
     @Test

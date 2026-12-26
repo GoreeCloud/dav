@@ -11,6 +11,12 @@ works without Identity, so that signing out on a phone really shuts it out:
     GET    /.goreecloud/device         whose it is, and until when it works
     DELETE /.goreecloud/device         withdraw it
 
+The same password also answers whose the calendars are, and who changed an
+entry last, as far as the person may read them. See whose.py:
+
+    GET    /.goreecloud/places
+    GET    /.goreecloud/last-change/<address of the entry>
+
 An app learns here where people sign in (RFC 9728). Anyone may read it:
 
     GET    /.well-known/oauth-protected-resource
@@ -39,6 +45,8 @@ from .identity_tokens import Denied, IdentityVerifier
 SCOPE = "dav.devices.manage"
 PATH = "/.goreecloud/devices"
 OWN = "/.goreecloud/device"
+PLACES = "/.goreecloud/places"
+LAST = "/.goreecloud/last-change"
 ABOUT = "/.well-known/oauth-protected-resource"
 FRESH = 300
 MAX_BODY = 4096
@@ -116,12 +124,12 @@ class DeviceApi:
     its own password. about is the public notice for apps, or None.
     """
 
-    def __init__(self, app, keys, people, verifier=None, *, about=None, clock=lambda: int(time.time()), log=lambda word: None):
+    def __init__(self, app, keys, people, verifier=None, *, about=None, whose=None, clock=lambda: int(time.time()), log=lambda word: None):
         if (not isinstance(keys, DeviceKeys) or not isinstance(people, People)
                 or verifier is not None and not isinstance(verifier, IdentityVerifier)):
             raise ValueError("invalid configuration")
         self._app, self._keys, self._people, self._verifier = app, keys, people, verifier
-        self._about, self._clock, self._log = about, clock, log
+        self._about, self._whose, self._clock, self._log = about, whose, clock, log
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "")
@@ -151,6 +159,15 @@ class DeviceApi:
     def _answer(self, method, path, environ):
         if path == OWN:
             return self._own(method, environ)
+        if self._whose is not None and (path == PLACES or path.startswith(LAST + "/")):
+            self._only(method, "GET")
+            now = self._clock()
+            key = self._device(environ, now)
+            if path == PLACES:
+                return 200, {"places": self._whose.places(key, now=now)}
+            if (last := self._whose.last_change(key, path[len(LAST):], now=now)) is None:
+                raise _Answer(404, "not_found")
+            return 200, last
         if path == ABOUT and self._about is not None:
             self._only(method, "GET")
             return 200, self._about
@@ -185,19 +202,23 @@ class DeviceApi:
 
     def _own(self, method, environ):
         self._only(method, "GET", "DELETE")
+        now = self._clock()
+        key = self._device(environ, now)
+        if method == "DELETE":
+            self._keys.revoke(key.key_id, now=now)
+            return 204, None
+        return 200, self._show(key, now) | {"user": key.actor}
+
+    def _device(self, environ, now):
         kind, _, login = environ.get("HTTP_AUTHORIZATION", "").partition(" ")
         try:
             name, _, password = b64decode(login, validate=True).decode().partition(":") if kind.lower() == "basic" else ("", "", "")
         except ValueError:
             name = password = ""
-        now = self._clock()
         key = self._keys.verify(name, password, now=now)
         if key is None:
             raise _Answer(401, "invalid_password", ("WWW-Authenticate", 'Basic realm="GoreeCloud DAV", charset="UTF-8"'))
-        if method == "DELETE":
-            self._keys.revoke(key.key_id, now=now)
-            return 204, None
-        return 200, self._show(key, now) | {"user": key.actor}
+        return key
 
     def _person(self, environ):
         kind, _, token = environ.get("HTTP_AUTHORIZATION", "").partition(" ")

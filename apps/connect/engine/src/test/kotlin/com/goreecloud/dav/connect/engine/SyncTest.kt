@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -520,6 +521,7 @@ class SyncTest {
         val http = server.connect("dora", user = "dora")
         val found = discover(http, server.url)
         assertEquals(mapOf("/dora/anna~club/" to true, "/dora/anna~plan/" to false), found.associate { it.address.encodedPath to it.mayWrite })
+        assertEquals(setOf("Anna López"), found.map { it.by }.toSet())
         assertEquals(setOf("Club", "Plan"), found.map { it.name }.toSet())
 
         suspend fun sync(there: RemoteCollection, from: HttpClient, calendar: Memory, conflicts: Conflicts) =
@@ -528,6 +530,8 @@ class SyncTest {
         val own = server.connect("phone")
         val annas = discover(own, server.url).single { it.name == "Club" }
         assertEquals("/anna/club/", annas.address.encodedPath)
+        assertEquals(null to true, annas.by to annas.othersWrite)
+        assertFalse("nobody but Dora may do more than look", discover(own, server.url).single { it.name == "Plan" }.othersWrite)
         val dora = Memory(false)
         val anna = Memory(false)
         StoredConflicts(RuntimeEnvironment.getApplication(), null).use { conflicts ->
@@ -540,6 +544,17 @@ class SyncTest {
             dora["Match moved"].delete()
             assertEquals(Counts(deleted = 1), sync(hers, http, dora, conflicts).sent)
             assertEquals(Counts(deleted = 1), sync(annas, own, anna, conflicts).received)
+
+            dora.write("Final")
+            sync(hers, http, dora, conflicts)
+            val file = dora["Final"].fileName!!
+            assertEquals(Someone("Dora"), lastChange(own, server.url, annas.address, file, "phone"))
+            assertEquals("on this phone", null, lastChange(http, server.url, hers.address, file, "phone"))
+            assertEquals(Someone("Dora", "phone"), lastChange(http, server.url, hers.address, file, "tablet"))
+            assertEquals(null, lastChange(own, server.url, annas.address, "no such one.ics", "phone"))
+            dora["Final"].delete()
+            sync(hers, http, dora, conflicts)
+            assertEquals("also a deletion", Someone("Dora"), lastChange(own, server.url, annas.address, file, "phone"))
         }
         http.close()
         own.close()

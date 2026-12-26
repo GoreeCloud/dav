@@ -133,6 +133,7 @@ class ServerTests(unittest.TestCase):
         server.wait()
         changes = self.admin("changes", "anna/home")
         self.assertEqual([(c["item"], c["what"]) for c in changes], [("a.ics", "deleted"), ("a.ics", "changed"), ("a.ics", "new")])
+        self.assertEqual({c["who"] for c in changes}, {"anna, phone"})
         site = Site(read_settings(self.settings))
         for change, title in zip(changes, (b"School", b"Dentist")):
             self.assertIn(title, site.journal.recover("anna", "home", "a.ics", change["old_version"]))
@@ -162,6 +163,10 @@ class ServerTests(unittest.TestCase):
         self.send("PUT", HOME + "a.ics", EVENT.format("a", "x"), expected=403)
         self.admin("add", "contacts", "ben/people", "People")
         self.admin("allow", "anna", "ben/people", "read")
+        self.assertIn('"by": "Ben"', self.send("GET", "/.goreecloud/places", expected=200))
+        self.assertEqual(self.admin("call", "ben", "Uncle Ben"), {"called": "Uncle Ben"})
+        self.admin("call", "ben", "", code=1)
+        self.assertIn('"by": "Uncle Ben"', self.send("GET", "/.goreecloud/places", expected=200))
         self.send("PROPFIND", "/ben/people/", expected=207)
         self.admin("withdraw-device", self.device["id"])
         self.send("GET", HOME, expected=401)

@@ -9,6 +9,7 @@
     withdraw PERSON OWNER/NAME [--device NAME]
     link PERSON ISSUER SUBJECT                  let someone at Identity use an account
     unlink ISSUER SUBJECT
+    call PERSON NAME                            what others see, such as "Shared by Anna"
     changes OWNER/NAME [--item NAME]            the latest hundred
     go-back OWNER/NAME --change N | --at TIME [--item NAME] [--do CODE]
                                                 as it was just before that change, or at that
@@ -87,6 +88,7 @@ def _parser():
     command("withdraw", ("person", plain), ("place", place), device=True)
     command("link", ("person", plain), ("issuer", plain), ("subject", plain))
     command("unlink", ("issuer", plain), ("subject", plain))
+    command("call", ("person", plain), ("name", plain))
     command("devices")
     command("changes", ("place", place), ("--item", plain))
     command("go-back", ("place", place), ("--change", {"type": int}), ("--at", {"type": _moment}), ("--item", plain), ("--do", plain))
@@ -156,8 +158,12 @@ def run(settings, given, *, now):
     if given.command == "unlink":
         site.people.unlink(given.issuer, given.subject)
         return {"unlinked": True}
+    if given.command == "call":
+        site.names.call(given.person, given.name)
+        return {"called": site.names.of(given.person)}
     if given.command == "changes":
-        return [c | {"at": datetime.fromtimestamp(c["at"], timezone.utc).isoformat()}
+        devices = {k.key_id: f"{k.actor}, {k.device}" for k in site.keys.list()}
+        return [c | {"at": datetime.fromtimestamp(c["at"], timezone.utc).isoformat(), "who": devices.get(c["who"])}
                 for c in site.history.list(*given.place, item=given.item)]
     if given.command == "undo":
         with GoingBack(site, now=now) as back:
@@ -177,6 +183,7 @@ def run(settings, given, *, now):
         withdrawn = [k.key_id for k in site.keys.list() if k.actor == given.person and k.usable(now)]
         for key_id in withdrawn:
             site.keys.revoke(key_id, now=now)
+        site.names.forget(given.person)
         return {"withdrawn_devices": len(withdrawn), "unlinked": site.people.unlink_actor(given.person)}
     if given.command == "add-device":
         key, password = site.keys.issue(actor=given.person, device=given.name, now=now, expires_at=now + given.days * 86400,

@@ -66,7 +66,9 @@ fun detailOf(place: Place, shown: Shown): String = when {
     place.stopped == Why.NOT_ALLOWED -> "The server says no"
     place.stopped == Why.PERMISSION -> "Not allowed on this phone"
     !place.there.mayWrite -> "You can only look"
+    place.there.by != null -> "Shared by ${place.there.by}"
     place.there.kind == Kind.CONTACTS && shown.counts[place.there.address] != null -> many(shown.counts.getValue(place.there.address), Kind.CONTACTS)
+    place.there.othersWrite -> "Everyone can change it"
     else -> "You can change it"
 }
 
@@ -124,14 +126,14 @@ fun ConflictScreen(number: Int, conflict: Conflict, question: Question, zone: Zo
                 if (one.day != null && one.day == other.day) Words(longDate(one.day), 17, 23, Modifier.padding(top = 26.dp, bottom = 10.dp), weight = FontWeight.SemiBold) else Gap(24)
                 Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
                     Side("This phone", one, other, conflict.noticed, zone, now, mine, Modifier.weight(1f)) { mine = true }
-                    Side("Other device", other, one, null, zone, now, !mine, Modifier.weight(1f)) { mine = false }
+                    Side(question.other, other, one, null, zone, now, !mine, Modifier.weight(1f)) { mine = false }
                 }
                 Gap(26)
                 MainButton(if (mine) question.keepMine else question.keepTheirs, { onDecide(if (mine) Choice.MINE else Choice.THEIRS) }, enabled = !busy)
                 if (question.both) QuietButton(if (conflict.fileName.endsWith(".vcf")) "Keep both as two contacts" else "Keep both as two events", { onDecide(Choice.BOTH) })
             } else {
                 val only = one ?: other
-                if (only != null) Side(if (one != null) "This phone" else "Other device", only, null, null, zone, now, true, Modifier.padding(top = 24.dp).fillMaxWidth(), null)
+                if (only != null) Side(if (one != null) "This phone" else question.other, only, null, null, zone, now, true, Modifier.padding(top = 24.dp).fillMaxWidth(), null)
                 Gap(26)
                 if (question.keepMine.isNotEmpty()) {
                     // What keeps something comes first, what deletes it second.

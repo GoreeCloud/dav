@@ -25,7 +25,10 @@ data class Conflict(
     val theirs: String?,
     val theirETag: String?,
     val noticed: Instant = Instant.now(),
-    val id: Long = 0
+    val id: Long = 0,
+
+    /** Who made the server's version, or deleted it. Null when nobody can say. */
+    val who: Someone? = null
 ) {
     enum class Kind { CHANGED_TWICE, DELETED_HERE, DELETED_THERE, NOT_ALLOWED }
 }
@@ -54,7 +57,7 @@ interface Conflicts {
 }
 
 /** Carries out what the person decided. The next sync brings the result into the calendar. */
-suspend fun Conflicts.decide(conflict: Conflict, choice: Choice, remote: WebDavCollection): Outcome {
+suspend fun Conflicts.decide(conflict: Conflict, choice: Choice, remote: WebDavCollection, who: suspend (file: String) -> Someone? = { null }): Outcome {
     val name = conflict.fileName
     val mine = conflict.mine
     require(choice == Choice.THEIRS || conflict.kind != Conflict.Kind.NOT_ALLOWED) { "this person may only read here" }
@@ -83,7 +86,7 @@ suspend fun Conflicts.decide(conflict: Conflict, choice: Choice, remote: WebDavC
         val now = remote.get(name, remote.queryCapabilities().capabilities)
         // When it is what the person wants, it arrived earlier, but the answer got lost.
         if (if (mine == null || now == null) mine != now?.content else !sameContent(mine, now.content)) {
-            update(conflict.copy(theirs = now?.content, theirETag = now?.eTag))
+            update(conflict.copy(theirs = now?.content, theirETag = now?.eTag, who = who(name)))
             return Outcome.CHANGED_AGAIN
         }
     }
@@ -96,14 +99,19 @@ private fun content(name: String, text: String) =
 
 /** Keeps conflicts in a file that only this app can read, for a year after they were settled. */
 class StoredConflicts(context: Context, name: String? = "conflicts.db", private val now: () -> Instant = Instant::now) :
-    SQLiteOpenHelper(context, name, null, 1), Conflicts {
+    SQLiteOpenHelper(context, name, null, 2), Conflicts {
 
     override fun onCreate(db: SQLiteDatabase) = db.execSQL(
         "CREATE TABLE conflict (id INTEGER PRIMARY KEY AUTOINCREMENT, collection TEXT NOT NULL, file TEXT NOT NULL, " +
-                "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT)"
+                "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT, who TEXT, who_device TEXT)"
     )
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = error("no other version exists yet")
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) {
+            db.execSQL("ALTER TABLE conflict ADD COLUMN who TEXT")
+            db.execSQL("ALTER TABLE conflict ADD COLUMN who_device TEXT")
+        }
+    }
 
     override suspend fun notice(conflict: Conflict) {
         val db = writableDatabase
@@ -122,13 +130,14 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
 
     override suspend fun open(): List<Conflict> =
         readableDatabase.rawQuery(
-            "SELECT collection, file, kind, mine, theirs, their_etag, noticed, id FROM conflict WHERE settled IS NULL ORDER BY noticed, id", null
+            "SELECT collection, file, kind, mine, theirs, their_etag, noticed, id, who, who_device FROM conflict WHERE settled IS NULL ORDER BY noticed, id", null
         ).use { row ->
             buildList {
                 while (row.moveToNext())
                     add(Conflict(
                         row.getString(0), row.getString(1), Conflict.Kind.valueOf(row.getString(2)),
-                        row.getString(3), row.getString(4), row.getString(5), Instant.ofEpochMilli(row.getLong(6)), row.getLong(7)
+                        row.getString(3), row.getString(4), row.getString(5), Instant.ofEpochMilli(row.getLong(6)), row.getLong(7),
+                        row.getString(8)?.let { Someone(it, row.getString(9)) }
                     ))
             }
         }
@@ -160,6 +169,8 @@ class StoredConflicts(context: Context, name: String? = "conflicts.db", private 
         put("theirs", conflict.theirs)
         put("their_etag", conflict.theirETag)
         put("noticed", conflict.noticed.toEpochMilli())
+        put("who", conflict.who?.name)
+        put("who_device", conflict.who?.device)
     }
 
     private companion object {

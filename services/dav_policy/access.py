@@ -45,7 +45,7 @@ class KeyAuth(BaseAuth):
             # Without the name: people type passwords into the wrong field.
             logging.getLogger("goreecloud.dav").warning("a sign-in was refused")
             return ""
-        _CALLER.set((key.actor, key.device, key.actions))
+        _CALLER.set((key.actor, key.device, key.actions, key.key_id))
         return key.actor
 
 
@@ -81,6 +81,7 @@ class PolicyRights(BaseRights):
 
 def configuration(folder, keys, gate, history, *, clock=_now):
     """Settings for DavEngine with everything closed that DAV does not need."""
+    history.who = lambda: caller[3] if (caller := _CALLER.get()) else None
     settings = config.load([])
     settings.update({
         "auth": {"type": lambda c: KeyAuth(c, keys, clock)},

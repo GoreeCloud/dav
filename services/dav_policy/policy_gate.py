@@ -79,6 +79,13 @@ class FixturePolicyGate:
         except Exception:
             return []
 
+    def people(self, account, collection):
+        """Everybody with a permission here, also one that ended. allowed() says what it is worth now."""
+        try:
+            return {grant.actor for grant in self._store.current(account, collection, require_clear=True).grants}
+        except Exception:
+            return set()
+
     def revoke(self, *, account, collection, expected_revision, actor, device):
         """Trusted fixture operator only; failure suspends this entire gate.
 

@@ -93,7 +93,13 @@ data class RemoteCollection(
     val kind: Kind,
     val name: String?,
     val color: Int?,
-    val mayWrite: Boolean
+    val mayWrite: Boolean,
+
+    /** The name of the person who shares it. Null for one's own, and when the server does not say. */
+    val by: String? = null,
+
+    /** Whether others may change this one of one's own. */
+    val othersWrite: Boolean = false
 ) {
     enum class Kind { EVENTS, CONTACTS }
 
@@ -114,6 +120,7 @@ suspend fun discover(http: HttpClient, server: Url): List<RemoteCollection> {
     val self = DavResource(http, person).propfind(0, CalDAV.CalendarHomeSet, CardDAV.AddressbookHomeSet).selfResponse()
     val homes = self?.get(CalendarHomeSet::class.java)?.hrefs.orEmpty() + self?.get(AddressbookHomeSet::class.java)?.hrefs.orEmpty()
 
+    val whose = whose(http, server)
     return homes.mapNotNull { here(person, it) }.distinct().flatMap { home ->
         DavResource(http, home).propfind(
             1, WebDAV.ResourceType, WebDAV.DisplayName, WebDAV.CurrentUserPrivilegeSet, CalDAV.CalendarColor, CalDAV.SupportedCalendarComponentSet
@@ -125,12 +132,16 @@ suspend fun discover(http: HttpClient, server: Url): List<RemoteCollection> {
                 else -> return@mapNotNull null
             }
             val may = found[CurrentUserPrivilegeSet::class.java]
+            val address = here(home, found.href.toString()) ?: return@mapNotNull null
+            val belongs = whose[address.plainPath()]
             RemoteCollection(
-                address = here(home, found.href.toString()) ?: return@mapNotNull null,
+                address = address,
                 kind = kind,
                 name = found[DisplayName::class.java]?.displayName?.takeIf { it.isNotBlank() },
                 color = found[CalendarColor::class.java]?.color,
-                mayWrite = may?.mayWriteContent == true
+                mayWrite = may?.mayWriteContent == true,
+                by = belongs?.by,
+                othersWrite = belongs?.othersWrite == true
             )
         }
     }.distinctBy { it.address }
