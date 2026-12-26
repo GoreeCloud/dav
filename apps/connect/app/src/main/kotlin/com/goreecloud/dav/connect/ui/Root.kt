@@ -157,6 +157,8 @@ private fun Setup(app: ConnectApp, shown: Shown, onDone: (Boolean) -> Unit) {
                     // Goes on in the background when the person leaves the app.
                     Background.soon(app, 60_000)
                     app.syncNow()
+                    // All questions are answered. If the app ends now, it does not ask them again.
+                    app.steps.setupDone = true
                     step = 3
                 }
                 if (picking) AlertDialog({ picking = false }, { TextButton({ picking = false }) { Text("Done") } }, title = { Text("Look for what the others changed") }, text = {

@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -168,7 +172,9 @@ fun Field(
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().semantics { contentDescription = label }, singleLine = lines == 1, minLines = lines,
         textStyle = LocalTextStyle.current.copy(color = look.text, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
-        cursorBrush = SolidColor(look.brand), keyboardOptions = keyboard, visualTransformation = hidden, keyboardActions = KeyboardActions { onDone() }
+        cursorBrush = SolidColor(look.brand), keyboardOptions = keyboard, visualTransformation = hidden, 
+        // With an action of our own, "Next" would no longer go to the next field.
+        keyboardActions = if (keyboard.imeAction == ImeAction.Next) KeyboardActions.Default else KeyboardActions { onDone() }
     ) { inner ->
         Column(Modifier.drawBehind { drawRect(brand, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }.padding(2.dp, 6.dp, 2.dp, 10.dp)) {
             Words(label, 14, 19, color = brand, weight = FontWeight.Medium)
@@ -186,16 +192,25 @@ fun Field(
 fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier, color: Color = look.text) =
     IconButton(onBack, modifier.offset((-12).dp)) { Icon(Icons.back, "Back", tint = color) }
 
-/** A page that scrolls, with what matters most always at the bottom. Stays readable on a wide screen. */
+/**
+ * A page that scrolls, with what matters most always at the bottom. Stays readable on a wide screen.
+ * While somebody types, the bottom scrolls too. Otherwise the keyboard and the buttons leave no room for the fields.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Sheet(modifier: Modifier = Modifier, top: @Composable ColumnScope.() -> Unit = {}, bottom: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) =
     Box(modifier.fillMaxSize(), Alignment.TopCenter) {
+        val typing = WindowInsets.isImeVisible
+        val foot: @Composable ColumnScope.() -> Unit = {
+            Column(Modifier.widthIn(max = 600.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(24.dp, 6.dp, 24.dp, 24.dp), content = bottom)
+        }
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 top()
                 Column(Modifier.widthIn(max = 600.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(24.dp, 18.dp, 24.dp, 12.dp), content = body)
+                if (typing) foot()
             }
-            Column(Modifier.widthIn(max = 600.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(24.dp, 6.dp, 24.dp, 24.dp), content = bottom)
+            if (!typing) foot()
         }
     }
 

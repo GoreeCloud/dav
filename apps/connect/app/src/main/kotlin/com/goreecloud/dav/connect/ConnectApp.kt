@@ -168,7 +168,7 @@ class ConnectApp : Application() {
             connect.look()
             load()
             Background.start(this@ConnectApp)
-            if (steps.setupDone) Background.soon(this@ConnectApp, 0)
+            if (steps.setupDone) Background.soon(this@ConnectApp)
         }
     }
 
@@ -229,7 +229,7 @@ class ConnectApp : Application() {
 
     /** Null when the server cannot be reached. */
     suspend fun decide(conflict: Conflict, choice: Choice): Outcome? = try {
-        connect.decide(conflict, choice).also { Background.soon(this, 0) }
+        connect.decide(conflict, choice).also { Background.soon(this) }
     } catch (_: IOException) {
         null
     } catch (_: at.bitfire.dav4jvm.ktor.exception.DavException) {

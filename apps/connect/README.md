@@ -4,7 +4,7 @@
 
 DAV Connect keeps the calendar and contacts of an Android phone in sync with a family's own DAV server.
 
-**There is no release yet.** The app can be built, and it works on an emulator. A real phone was not tried.
+**There is no release yet.** The app can be built. It works on an emulator, and with made-up data on one real phone with Android 17.
 
 | Folder | Contents |
 | --- | --- |
@@ -31,11 +31,21 @@ The password is kept encrypted, with a key that stays in Android's key store. Th
 
 ## In the background
 
-Android starts a sync every hour, and a few seconds after the person changes something. All calendars are in one Android account. Every address book has one of its own, because Android cannot tell them apart otherwise.
+Android starts a sync every hour, and within about a minute after the person changes something. For that the app uses an expedited job. An ordinary one waits on a real phone until several apps want something. All calendars are in one Android account. Every address book has one of its own, because Android cannot tell them apart otherwise.
 
 Turning something off, or signing out, first sends what the server does not have yet. When that fails, nothing is removed, unless the person says that it may be lost.
 
 Android's backup is off for this app, because conflicts keep the text of events.
+
+## Trying it on a phone
+
+GoreeCloud Identity answers only the app with its real name, and a test server in a private network has a certificate of its own. `-Pdav.trial=FOLDER` adds the build type `trial` for that. `FOLDER` holds Android resources: `raw/trial_ca.pem`, and an `xml/network_security.xml` that trusts it for this one server only. Keep the folder out of this repository.
+
+```bash
+./gradlew :app:assembleTrial -Pdav.trial=FOLDER -x lintVitalAnalyzeTrial -x lintVitalReportTrial -x lintVitalTrial
+```
+
+It is signed with the development key, so a later signed app cannot replace it. Remove it first.
 
 ## Screens
 
