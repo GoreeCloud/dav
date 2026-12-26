@@ -15,6 +15,7 @@ import androidx.core.content.contentValuesOf
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.goreecloud.dav.connect.engine.RemoteCollection.Kind
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import java.net.URI
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The whole app except its screens, on a real Android, with the real DAV server. Made-up data only. */
 class BackgroundTest {
@@ -39,11 +41,12 @@ class BackgroundTest {
     private val calendar = server.place(Kind.EVENTS)
     private val book = server.place(Kind.CONTACTS)
     private var there = listOf(calendar, book)
+    private var looking: suspend () -> Unit = {}
     private val places = Places(context, null)
     private val conflicts = StoredConflicts(context, null)
     private val phone = AndroidPhone(context)
     private val connect = Connect(phone, Vault(context), places, conflicts,
-        SignIn(URI("made-up:/signed-in"), allowLocalHttp = true)::signOut, find = { _, _ -> there })
+        SignIn(URI("made-up:/signed-in"), allowLocalHttp = true)::signOut, find = { _, _ -> looking(); there })
 
     private fun login(device: String) =
         DeviceLogin(server.url.toString().trimEnd('/'), "anna", server.word(device), device, Instant.now().plusSeconds(9_000_000))
@@ -119,6 +122,24 @@ class BackgroundTest {
         soon("the contact on the server") { count(book) == 1 }
         soon("the end of both syncs") { places.all().all { it.stopped == null } && connect.history().sumOf { it.sent.added } == 2 }
         assertEquals("0", one(Events.CONTENT_URI, Events.DIRTY, "${Events.CALENDAR_ID}=$calendarId"))
+    }
+
+    /** Android stops a running job when the same one is planned again. */
+    @Test
+    fun aChangeDuringASyncDoesNotStopIt() {
+        ready()
+        val began = AtomicInteger()
+        val ended = AtomicInteger()
+        looking = {
+            began.incrementAndGet()
+            delay(4_000)
+            ended.incrementAndGet()
+        }
+        Background.soon(context)
+        soon("the first sync") { began.get() == 1 }
+        Background.soon(context)
+        soon("one more sync after it") { ended.get() == 2 }
+        assertEquals(began.get(), ended.get())
     }
 
     @Test

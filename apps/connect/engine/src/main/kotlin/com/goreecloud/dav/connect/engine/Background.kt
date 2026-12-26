@@ -46,6 +46,31 @@ object Background {
     internal const val HOURLY = 1
     internal const val SOON = 2
 
+    /** The job for a change on the phone that is running at this moment, and whether something changed since it began. */
+    private var going: Any? = null
+    private var again = false
+
+    @Synchronized
+    internal fun began(job: Any) {
+        going = job
+        again = false
+    }
+
+    /** Whether something changed in the meantime, so that one more sync is needed. */
+    @Synchronized
+    internal fun ended(job: Any): Boolean {
+        if (going !== job)
+            return false
+        going = null
+        return again
+    }
+
+    @Synchronized
+    private fun waitsForTheRunningOne(): Boolean {
+        again = again || going != null
+        return going != null
+    }
+
     private fun jobs(context: Context) = context.getSystemService(JobScheduler::class.java)
 
     private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, SyncJob::class.java))
@@ -65,8 +90,12 @@ object Background {
      * As soon as Android lets us, and without a connection as soon as there is one. Android itself first waits half a
      * minute for more changes. An ordinary job would then wait again until several apps want something: on a real phone
      * that took minutes, and it can take half an hour. With [wait] it is an ordinary job, for what is not urgent.
+     *
+     * While such a job is running, planning it anew would stop it in the middle. So the next one starts when it is done.
      */
     fun soon(context: Context, wait: Long = 0) {
+        if (waitsForTheRunningOne())
+            return
         val job = job(context, SOON).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
         if (wait == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) job.setExpedited(true) else job.setMinimumLatency(wait)
         check(jobs(context).schedule(job.build()) == JobScheduler.RESULT_SUCCESS)
@@ -83,13 +112,18 @@ class SyncJob : JobService() {
     private val running = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == Background.SOON)
+            Background.began(params)
         running[params.jobId] = scope.launch {
             val connect = Connect.of(applicationContext)
             val stopped = connect.sync()
             ensureActive()
             if (connect.login == null)
                 Background.stop(applicationContext)
-            jobFinished(params, params.jobId == Background.SOON && stopped?.why in WAIT)
+            val later = params.jobId == Background.SOON && stopped?.why in WAIT
+            jobFinished(params, later)
+            if (Background.ended(params) && !later && connect.login != null)
+                Background.soon(applicationContext)
         }
         return true
     }
@@ -97,6 +131,7 @@ class SyncJob : JobService() {
     /** Android needs the phone for something else, or the connection is gone. A sync may end at any point. */
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
+        Background.ended(params)    // it starts again anyway
         return true
     }
 
