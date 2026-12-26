@@ -70,6 +70,15 @@ class FixturePolicyGate:
         except Exception:
             return frozenset()
 
+    def collections(self):
+        """Every place that has permissions. An unclear state shows none, for this request only."""
+        if self.suspended:
+            return []
+        try:
+            return self._store.collections()
+        except Exception:
+            return []
+
     def revoke(self, *, account, collection, expected_revision, actor, device):
         """Trusted fixture operator only; failure suspends this entire gate.
 

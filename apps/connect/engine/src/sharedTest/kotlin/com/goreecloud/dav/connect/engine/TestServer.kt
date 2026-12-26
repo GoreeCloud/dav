@@ -30,8 +30,8 @@ class TestServer(about: String) {
         val next = AtomicInteger()
     }
 
-    fun connect(device: String, trouble: Trouble = Trouble(), word: String = word(device)): HttpClient =
-        connect(url, about.getString("user"), word) { install(trouble.plugin) }
+    fun connect(device: String, trouble: Trouble = Trouble(), word: String = word(device), user: String = about.getString("user")): HttpClient =
+        connect(url, user, word) { install(trouble.plugin) }
 }
 
 /** Things that go wrong on the way, or happen in between. */

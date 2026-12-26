@@ -4,12 +4,13 @@ There is no release yet.
 
 ## December 25, 2026
 
+- **Apps find calendars that others share.** A calendar or address book of somebody else shows up among the person's own as soon as the administrator gives the permission, in every calendar app and without a setting. It is gone when the permission ends. This also works for somebody who has no calendar of their own.
+- A guest changes the entries of a shared calendar, but not its name or color, because those are the same for everybody.
 - **DAV Connect ran on a real phone for the first time,** with made-up data. It was signed in with a device password. Events went both ways, also after being offline. Four faults showed that a simulated phone does not have, and all are corrected:
   - A change on the phone could wait up to half an hour before it was sent. Now it takes less than a minute.
   - The keyboard covered the field for the device password, and "Next" on the keyboard did nothing.
   - When the app ended on the last page of the setup, the setup began again.
   - The app asked GoreeCloud Identity for permissions that it does not offer, so signing in there would have failed.
-- **Known gap:** an app does not find a calendar that belongs to somebody else, even when it is shared with the person. The permissions work, but the server does not tell the app where to look yet.
 - **DAV Connect has its screens:** signing in, a setup in three steps, the main screen, conflicts, activity, settings with the profile, support, three tips and two widgets, in light and dark. It can be built and used, but it is not released.
 - **When two versions of an event differ,** the app shows both side by side and asks which one is right.
 - The person chooses how often the app looks for changes, from every 15 minutes to only on demand.
