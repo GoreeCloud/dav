@@ -182,7 +182,8 @@ class BackgroundTest {
         val with = AtomicInteger()
         looking = { with.incrementAndGet() }
         soon("the try that works", 300) { with.get() > 0 }
-        soon("no more tries", 20) { jobs.getPendingJob(Background.SOON) == null }
+        // The try that worked may also have been the hourly one, when Android started it early. Then the other one still comes.
+        soon("no more tries", 300) { jobs.getPendingJob(Background.SOON) == null }
     }
 
     @Test
