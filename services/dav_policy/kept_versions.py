@@ -39,6 +39,8 @@ class KeptVersions:
         if journal.codec is None or type(days) is not int or not 1 <= days <= 3660:
             raise ValueError("needs an encrypted journal and 1 to 3660 days")
         self._journal, self._days, self._clock = journal, days, clock
+        # Which device is asking right now. The sign-in sets this; an administrator's tool has none.
+        self.who = lambda: None
         with closing(journal._connect()) as db, db:
             db.execute("INSERT OR IGNORE INTO kept_since VALUES (1,0,?)", (clock(),))
 
@@ -62,8 +64,8 @@ class KeptVersions:
                                       "AND revision=?", (*key, revision)).fetchone() is None:
                             stored = journal.codec.seal(("kept-version", *key, revision, str(now)), payload)
                     self._make_room(db, len(stored), now)
-                    db.execute("INSERT INTO kept_versions (account,collection,resource,revision,at,what,payload) "
-                               "VALUES (?,?,?,?,?,?,?)", (*key, revision, now, what, stored))
+                    db.execute("INSERT INTO kept_versions (account,collection,resource,revision,at,what,payload,who) "
+                               "VALUES (?,?,?,?,?,?,?,?)", (*key, revision, now, what, stored, self.who()))
         except (sqlite3.Error, OSError) as problem:
             raise NotKept(type(problem).__name__) from None
 
@@ -98,10 +100,10 @@ class KeptVersions:
     def list(self, account, collection, *, item=None, limit=100):
         """The latest changes first, without contents."""
         with closing(self._journal._connect()) as db:
-            rows = db.execute("SELECT number, at, resource, what, revision FROM kept_versions WHERE account=? "
+            rows = db.execute("SELECT number, at, resource, what, revision, who FROM kept_versions WHERE account=? "
                               "AND collection=? AND (? IS NULL OR resource=?) ORDER BY number DESC LIMIT ?",
                               (account, collection, item, item, limit)).fetchall()
-        return [dict(zip(("change", "at", "item", "what", "old_version"), row)) for row in rows]
+        return [dict(zip(("change", "at", "item", "what", "old_version", "who"), row)) for row in rows]
 
     def first_after(self, account, collection, at):
         """The number of the first change after this time, or None."""

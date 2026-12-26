@@ -35,26 +35,32 @@ data class Run(
 
 /** Remembers what the person chose, and for a month what came and went. Counts only, no names of events or people. */
 class Places(context: Context, name: String? = "places.db", private val now: () -> Instant = Instant::now) :
-    SQLiteOpenHelper(context, name, null, 1) {
+    SQLiteOpenHelper(context, name, null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE place (address TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, color INTEGER, may_write INTEGER NOT NULL, " +
-                    "chosen INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 1, synced INTEGER, stopped TEXT)")
+                    "chosen INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 1, synced INTEGER, stopped TEXT, " +
+                    "owner TEXT, others_write INTEGER NOT NULL DEFAULT 0)")
         db.execSQL(
             "CREATE TABLE run (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, at INTEGER NOT NULL, sent TEXT NOT NULL, " +
                     "received TEXT NOT NULL, conflicts INTEGER NOT NULL, problems INTEGER NOT NULL, waited INTEGER)")
         db.execSQL("CREATE TABLE away (since INTEGER NOT NULL)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = error("no other version exists yet")
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) {
+            db.execSQL("ALTER TABLE place ADD COLUMN owner TEXT")
+            db.execSQL("ALTER TABLE place ADD COLUMN others_write INTEGER NOT NULL DEFAULT 0")
+        }
+    }
 
     fun all(): List<Place> = rows(
-        "SELECT address, kind, name, color, may_write, chosen, shared, synced, stopped FROM place ORDER BY kind DESC, name COLLATE NOCASE, address") {
+        "SELECT address, kind, name, color, may_write, chosen, shared, synced, stopped, owner, others_write FROM place ORDER BY kind DESC, name COLLATE NOCASE, address") {
         Place(
             RemoteCollection(
                 Url(it.getString(0)), RemoteCollection.Kind.valueOf(it.getString(1)), it.getString(2),
-                if (it.isNull(3)) null else it.getInt(3), it.getInt(4) == 1),
+                if (it.isNull(3)) null else it.getInt(3), it.getInt(4) == 1, it.getString(9), it.getInt(10) == 1),
             it.getInt(5) == 1, it.getInt(6) == 1,
             if (it.isNull(7)) null else Instant.ofEpochMilli(it.getLong(7)),
             it.getString(8)?.let(Stopped.Why::valueOf)
@@ -70,7 +76,8 @@ class Places(context: Context, name: String? = "places.db", private val now: () 
         val before = all()
         for (one in there) {
             val values = contentValuesOf(
-                "kind" to one.kind.name, "name" to one.name, "color" to one.color, "may_write" to one.mayWrite, "shared" to true)
+                "kind" to one.kind.name, "name" to one.name, "color" to one.color, "may_write" to one.mayWrite, "shared" to true,
+                "owner" to one.by, "others_write" to one.othersWrite)
             if (db.update("place", values, "address=?", arrayOf(one.address.toString())) == 0)
                 db.insertOrThrow("place", null, values.apply { put("address", one.address.toString()) })
         }

@@ -71,25 +71,31 @@ private fun moment(text: String, settings: String, zone: ZoneId): Pair<Instant?,
 }
 
 /** The question that a conflict asks, and the words on its buttons. */
-data class Question(val title: String, val text: String, val mine: Version?, val theirs: Version?, val keepMine: String, val keepTheirs: String, val both: Boolean)
+data class Question(val title: String, val text: String, val mine: Version?, val theirs: Version?, val keepMine: String, val keepTheirs: String, val both: Boolean, val other: String)
+
+/** The end that makes the name of a device unique helps nobody who reads it. */
+fun deviceWords(name: String) = name.replace(Regex("(?<=.)-[0-9a-f]{4}$"), "").replace('-', ' ')
 
 fun questionOf(conflict: Conflict, place: String, zone: ZoneId, time: (Instant) -> String): Question {
     val mine = conflict.mine?.let { versionOf(it, zone) }
     val theirs = conflict.theirs?.let { versionOf(it, zone) }
     val name = (theirs ?: mine)?.title ?: "Something"
+    val device = conflict.who?.device?.let(::deviceWords)
+    val person = conflict.who?.name.takeIf { device == null }
+    val other = device ?: person ?: "Other device"
     return when (conflict.kind) {
         Conflict.Kind.CHANGED_TWICE -> {
             val times = mine?.time != null && theirs?.time != null && mine.time != theirs.time && mine.day == theirs.day
             Question(
-                "$name was changed twice", "On this phone and on another device, before they could sync. Nothing is lost. Which one is right?", mine, theirs,
-                if (times) "Keep ${time(mine!!.time!!)}" else "Keep the one from this phone", if (times) "Keep ${time(theirs!!.time!!)}" else "Keep the other one", true)
+                "$name was changed twice", "On this phone and ${if (person != null) "by $person" else "on ${device ?: "another device"}"}, before they could sync. Nothing is lost. Which one is right?", mine, theirs,
+                if (times) "Keep ${time(mine!!.time!!)}" else "Keep the one from this phone", if (times) "Keep ${time(theirs!!.time!!)}" else "Keep the other one", true, other)
         }
         Conflict.Kind.DELETED_HERE -> Question(
-            "$name was deleted here", "But someone changed it on another device before that arrived. So it is back for now. What is right?", null, theirs,
-            "Delete it everywhere", "Keep it", false)
+            "$name was deleted here", "But ${person ?: if (device != null) "you" else "someone"} changed it${if (person != null) "" else " on ${device ?: "another device"}"} before that arrived. So it is back for now. What is right?", null, theirs,
+            "Delete it everywhere", "Keep it", false, other)
         Conflict.Kind.DELETED_THERE -> Question(
-            "$name was deleted elsewhere", "But it was changed on this phone before that arrived. What is right?", mine, null, "Keep it", "Leave it deleted", false)
+            "$name was deleted ${if (person != null) "by $person" else if (device != null) "on $device" else "elsewhere"}", "But it was changed on this phone before that arrived. What is right?", mine, null, "Keep it", "Leave it deleted", false, other)
         Conflict.Kind.NOT_ALLOWED -> Question(
-            "$name could not be saved", "In “$place” you can only look. What you wrote is kept here, so you can put it somewhere else.", mine, null, "", "I no longer need it", false)
+            "$name could not be saved", "In “$place” you can only look. What you wrote is kept here, so you can put it somewhere else.", mine, null, "", "I no longer need it", false, other)
     }
 }

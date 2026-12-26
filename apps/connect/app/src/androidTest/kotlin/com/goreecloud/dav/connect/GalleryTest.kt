@@ -28,6 +28,7 @@ import com.goreecloud.dav.connect.engine.Progress
 import com.goreecloud.dav.connect.engine.RemoteCollection
 import com.goreecloud.dav.connect.engine.RemoteCollection.Kind
 import com.goreecloud.dav.connect.engine.Run
+import com.goreecloud.dav.connect.engine.Someone
 import com.goreecloud.dav.connect.engine.Stopped.Why
 import com.goreecloud.dav.connect.ui.*
 import com.goreecloud.dav.connect.widget.Widgets
@@ -49,14 +50,14 @@ class GalleryTest {
     private val zone = ZoneId.of("America/Chicago")
     private val now = Instant.parse("2026-12-25T15:41:00Z")
 
-    private fun place(id: String, name: String, color: Long, kind: Kind = Kind.EVENTS, write: Boolean = true, chosen: Boolean = true) =
-        Place(RemoteCollection(Url("https://dav.example.com/alex/$id/"), kind, name, color.toInt(), write), chosen, true, if (chosen) now.minusSeconds(120) else null)
-    private val family = place("family", "Family", 0xFFD9480F)
-    private val school = place("school", "School", 0xFF2F7D4F)
+    private fun place(id: String, name: String, color: Long, kind: Kind = Kind.EVENTS, write: Boolean = true, chosen: Boolean = true, by: String? = null, others: Boolean = false) =
+        Place(RemoteCollection(Url("https://dav.example.com/alex/$id/"), kind, name, color.toInt(), write, by, others), chosen, true, if (chosen) now.minusSeconds(120) else null)
+    private val family = place("family", "Family", 0xFFD9480F, by = "Anna")
+    private val school = place("school", "School", 0xFF2F7D4F, others = true)
     private val work = place("work", "Work shifts", 0xFF3566B8, write = false)
     private val old = place("old", "Old calendar", 0xFFA68A7B, chosen = false)
     private val people = place("people", "People", 0xFF8A4BB0, Kind.CONTACTS)
-    private val doctors = place("doctors", "Doctors and school", 0xFFC2860A, Kind.CONTACTS)
+    private val doctors = place("doctors", "Doctors and school", 0xFFC2860A, Kind.CONTACTS, by = "Ben")
     private val login = DeviceLogin("https://dav.example.com", "alex", "made-up", "phone", Instant.parse("2027-12-25T15:00:00Z"), "Alex Morgan", "alex@example.org", "https://id.example.com/realms/family")
     private fun run(at: String, place: Place, sent: Counts = Counts(), received: Counts = Counts()) = Run(place.there.address, Instant.parse(at), sent, received, 0, 0)
     private val fine = Shown(
@@ -67,7 +68,7 @@ class GalleryTest {
         allowed = Kind.entries.toSet())
 
     private fun event(time: String, changed: String) = "BEGIN:VEVENT\nSUMMARY:Dentist\nDTSTART;TZID=America/Chicago:20270112T$time\nLOCATION:Main Street 4\nLAST-MODIFIED:$changed\nEND:VEVENT\n"
-    private val conflict = Conflict(family.there.address.toString(), "a.ics", Conflict.Kind.CHANGED_TWICE, event("100000", "20261225T151200Z"), event("113000", "20261225T145500Z"), "1", now)
+    private val conflict = Conflict(family.there.address.toString(), "a.ics", Conflict.Kind.CHANGED_TWICE, event("100000", "20261225T151200Z"), event("113000", "20261225T145500Z"), "1", now, who = Someone("Anna"))
 
     private lateinit var activity: MainActivity
 

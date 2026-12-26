@@ -2,6 +2,14 @@
 
 There is no release yet.
 
+## December 26, 2026
+
+- **DAV Connect says who shares a calendar,** such as "Shared by Anna", and which of one's own calendars others can change.
+- **A conflict says whose change the other one was.** It names the person, or one's own other device. The devices of others are not told. Changes from before this update have no name.
+- The server answers both questions for a signed-in device, and only about calendars that it may read. An administrator can say what people are called with `dav-admin SETTINGS call PERSON NAME`; without that it is the account name. DAV gets no names from GoreeCloud Identity.
+- `dav-admin SETTINGS changes` shows which person and device made each change.
+- Updating keeps what is there, on the server and in the app.
+
 ## December 25, 2026
 
 - **Apps find calendars that others share.** A calendar or address book of somebody else shows up among the person's own as soon as the administrator gives the permission, in every calendar app and without a setting. It is gone when the permission ends. This also works for somebody who has no calendar of their own.

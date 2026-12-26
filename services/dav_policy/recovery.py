@@ -29,7 +29,7 @@ MAX_REVISIONS = 200_000
 MAX_ATTEMPTS = 200_000
 MAX_STORED_BYTES = 1024 * 1024 * 1024
 _COUNTED = ("revisions", "conflict_receipts", "conflict_decisions", "family_policies",
-            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links", "kept_versions")
+            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links", "kept_versions", "person_names")
 
 @dataclass(frozen=True)
 class Revision:
@@ -114,6 +114,9 @@ class RecoveryJournal:
             db.execute("""CREATE TABLE IF NOT EXISTS identity_links (
               person TEXT PRIMARY KEY, payload BLOB NOT NULL
             ) WITHOUT ROWID""")
+            db.execute("""CREATE TABLE IF NOT EXISTS person_names (
+              person TEXT PRIMARY KEY, payload BLOB NOT NULL
+            ) WITHOUT ROWID""")
             # The payload is empty for a new item, and when revisions has it.
             db.execute("""CREATE TABLE IF NOT EXISTS kept_versions (
               number INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,6 +125,9 @@ class RecoveryJournal:
               what TEXT NOT NULL CHECK(what IN ('new','changed','deleted')),
               payload BLOB NOT NULL
             )""")
+            # The number of the device key that made the change. Journals from before December 26, 2026 do not have it.
+            if "who" not in {row[1] for row in db.execute("PRAGMA table_info(kept_versions)")}:
+                db.execute("ALTER TABLE kept_versions ADD COLUMN who TEXT")
             db.execute("""CREATE INDEX IF NOT EXISTS kept_versions_item
               ON kept_versions(account, collection, resource, revision)""")
             db.execute("CREATE INDEX IF NOT EXISTS kept_versions_at ON kept_versions(at)")

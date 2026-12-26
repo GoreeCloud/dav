@@ -30,12 +30,14 @@ KEPT = "services/dav_policy/kept_versions.py"
 BACK = "services/dav_policy/going_back.py"
 NAMES = "services/dav_policy/dav_observation.py"
 SHARED = "services/dav_policy/shared_with_me.py"
+WHOSE = "services/dav_policy/whose.py"
+JOURNAL = "services/dav_policy/recovery.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {MODULE: ["guarded_restore", "attempted_restore", "deleted_restore"],
          ATTEMPTS: ["attempted_restore"], ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
          API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
-         BACK: ["going_back"], NAMES: ["going_back"], SHARED: ["shared_with_me"],
+         BACK: ["going_back"], NAMES: ["going_back"], SHARED: ["shared_with_me"], WHOSE: ["whose"], JOURNAL: ["whose"],
          COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # These start whole servers. Of the others they come last.
 SLOW = {"server", "snapshot_copy", "going_back"}
@@ -141,6 +143,13 @@ CASES = {
     "somebody enters through another person's folder": (SHARED, " or parts[1] != user", ""),
     "a guest renames a calendar": (SHARED, '"Permissions": "rwp"', '"Permissions": "rw"'),
     "anybody shares through the engine": (SHARED, "        return httputils.METHOD_NOT_ALLOWED", "        return 200, {}, None, None"),
+    "anybody learns whose calendars there are": (WHOSE, "            if not self._may_read(key, account, collection, now):\n                continue\n", ""),
+    "anybody learns who changed something": (WHOSE, "        if not self._may_read(key, account, collection, now):\n            return None\n", ""),
+    "the devices of others are told": (WHOSE, "device.device if you else None", "device.device"),
+    "people see each other's names without a password": (API, "            key = self._device(environ, now)\n            if path == PLACES:", "            key = self._keys.list()[0]\n            if path == PLACES:"),
+    "a name is stored for everybody to read": (WHOSE, 'self._journal.codec.seal(("person-name", person), name.strip().encode())', "name.strip().encode()"),
+    "nobody notes who changed something": (KEPT, "stored, self.who()))", "stored, None))"),
+    "an old journal is not brought up to date": (JOURNAL, 'db.execute("ALTER TABLE kept_versions ADD COLUMN who TEXT")', "pass"),
     "an unclear policy breaks the list": (GATE, "            return self._store.collections()\n        except Exception:", "            return self._store.collections()\n        except KeyError:"),
     "a reading device may write": (ACCESS, '"w" * ("write" in allowed)', '"w" * ("read" in allowed)'),
     "a device sees collections that it may not read": (ACCESS, '"r" * ("read" in allowed)', '"r"'),
@@ -256,7 +265,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "whose", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             names = {file: file.stem.removeprefix("test_") for file in files}
             files.sort(key=lambda file: (names[file] not in FIRST.get(module, ()), names[file] in SLOW))

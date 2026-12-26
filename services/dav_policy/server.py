@@ -46,6 +46,7 @@ from .identity_tokens import ClientKey, IdentityVerifier
 from .kept_versions import KeptVersions
 from .policy_gate import FixturePolicyGate
 from .recovery import MAX_PAYLOAD, RecoveryJournal
+from .whose import Names, Whose
 from .write_fence import WriteFence
 
 LIMITS = dict(
@@ -170,7 +171,9 @@ class Site:
         self.policies = FamilyPolicyStore(self.journal)
         self.keys, self.people = DeviceKeys(self.journal), People(self.journal)
         self.history = KeptVersions(self.journal, days=settings["history"]["days"])
-        engine_settings = configuration(data / "store", self.keys, FixturePolicyGate(self.policies), self.history)
+        self.names, gate = Names(self.journal), FixturePolicyGate(self.policies)
+        self.whose = Whose(gate, self.keys, self.names, self.history)
+        engine_settings = configuration(data / "store", self.keys, gate, self.history)
         # The history could not keep a larger item.
         engine_settings.update({"server": {"max_resource_size": str(MAX_PAYLOAD)}}, "GoreeCloud DAV")
         self.engine = DavEngine(engine_settings)
@@ -216,7 +219,7 @@ def serve(settings, *, ready=lambda server: None):
             verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],
                                         key=ClientKey.load(identity["client_key_file"]))
             notice = about(identity)
-        app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, log=lambda word: log.warning("device page: %s", word))
+        app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, whose=site.whose, log=lambda word: log.warning("device page: %s", word))
         server = waitress.create_server(behind_https(app), **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
                                         clear_untrusted_proxy_headers=True)
         ready(server)

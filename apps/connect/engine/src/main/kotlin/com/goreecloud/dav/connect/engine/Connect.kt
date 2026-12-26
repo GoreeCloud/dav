@@ -160,7 +160,12 @@ class Connect(
     /** Carries out what the person decided. The next sync brings the result to this phone. */
     suspend fun decide(conflict: Conflict, choice: Choice): Outcome = alone {
         val place = places.all().single { it.there.address.toString() == conflict.collection }
-        open(checkNotNull(login)).use { conflicts.decide(conflict, choice, place.there.open(it)) }
+        open(checkNotNull(login)).use { http -> conflicts.decide(conflict, choice, place.there.open(http), who(http, place.there)) }
+    }
+
+    private fun who(http: HttpClient, there: RemoteCollection): suspend (String) -> Someone? {
+        val me = checkNotNull(login)
+        return { file -> lastChange(http, Url(me.server), there.address, file, me.name) }
     }
 
     private suspend fun look(http: HttpClient, me: DeviceLogin): Stopped? = try {
@@ -185,7 +190,7 @@ class Connect(
             now.value = Progress(there.address)
             val report = try {
                 if (phone.allowed(there.kind))
-                    phone.with(there) { CollectionSync(there.address, there.open(http), it, conflicts) { done, of -> now.value = Progress(there.address, done, of) }.run() }
+                    phone.with(there) { CollectionSync(there.address, there.open(http), it, conflicts, who(http, there)) { done, of -> now.value = Progress(there.address, done, of) }.run() }
                 else
                     SyncReport(stopped = Stopped(Stopped.Why.PERMISSION))
             } catch (e: CancellationException) {
@@ -219,6 +224,9 @@ class Connect(
         conflicts.forget()
         secrets.write(LOGIN, null)
     }
+
+    /** Waits until nothing is running any more, also not a sync that was just stopped. */
+    internal suspend fun rest() = alone { }
 
     private suspend fun <T> alone(block: suspend () -> T): T = one.withLock { withContext(Dispatchers.IO) { block() } }
 

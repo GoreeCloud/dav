@@ -42,6 +42,7 @@ for kind, name in (("calendar", "club"), ("calendar", "plan")):
     do("allow", "anna", f"anna/{name}", "full")
 do("allow", "dora", "anna/club", "full")
 do("allow", "dora", "anna/plan", "read")
+do("call", "anna", "Anna López")
 cleo = {name: do("add-device", name, "phone", "full")["password"] for name in ("cleo", "dora")}
 print(json.dumps(cleo | {name: do("add-device", "anna", name, "read" if name == "watch" else "full")["password"]
                   for name in ("phone", "tablet", "watch", "spare", "leaver")}))

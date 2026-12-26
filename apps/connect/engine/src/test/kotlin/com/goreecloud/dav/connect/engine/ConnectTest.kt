@@ -127,6 +127,29 @@ class ConnectTest {
     }
 
     @Test
+    fun `a conflict says who it was`() = go {
+        ready(events)
+        calendar.write("Dentist")
+        assertNull(connect.sync())
+        val tablet = Memory(false)
+        suspend fun there() = server.connect("tablet").use { assertNull(CollectionSync(events.address, events.open(it), tablet, conflicts).run().stopped) }
+        there()
+        tablet["Dentist"].change("Dentist at ten")
+        there()
+        calendar["Dentist"].change("Dentist at eleven")
+        assertNull(connect.sync())
+        val asked = connect.conflicts().single()
+        assertEquals(Someone("Anna López", "tablet"), asked.who)
+
+        // It changes once more before the person decides, this time from the spare phone.
+        server.connect("spare").use { CollectionSync(events.address, events.open(it), tablet, conflicts).run() }
+        tablet["Dentist at ten"].change("Dentist at twelve")
+        server.connect("spare").use { CollectionSync(events.address, events.open(it), tablet, conflicts).run() }
+        assertEquals(Outcome.CHANGED_AGAIN, connect.decide(asked, Choice.MINE))
+        assertEquals(Someone("Anna López", "spare"), connect.conflicts().single().who)
+    }
+
+    @Test
     fun `what the server no longer shows stays here, but only to read`() = go {
         ready(events, other)
         calendar.write("Dentist")

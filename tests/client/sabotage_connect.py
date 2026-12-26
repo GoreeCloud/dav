@@ -15,7 +15,7 @@ CLIENT = Path(__file__).resolve().parent
 CONNECT = CLIENT.parents[1] / "apps/connect"
 CODE = CONNECT / "engine/src/main/kotlin/com/goreecloud/dav/connect/engine"
 RESULTS = CONNECT / "engine/build/test-results/testDebugUnitTest"
-SYNC, KEEP, TEXT, SERVER, SIGN, APP, PLACES = "CollectionSync", "Conflicts", "Text", "Server", "SignIn", "Connect", "Places"
+SYNC, KEEP, TEXT, SERVER, SIGN, APP, PLACES, WHOSE = "CollectionSync", "Conflicts", "Text", "Server", "SignIn", "Connect", "Places", "Whose"
 # Name of what is taken away: (file, code, broken code).
 CASES = {
     "a change is sent whatever version is there": (
@@ -26,7 +26,7 @@ CASES = {
     "a change of an unknown version is sent": (SYNC, "                    !item.hasVersion() -> null\n", ""),
     "a deletion of an unknown version is sent": (SYNC, "if (!item.hasVersion())", "if (false)"),
     "a conflict is not kept": (
-        SYNC, "        conflicts.notice(Conflict(address.toString(), name, kind, mine, theirs?.content, theirs?.eTag))\n", ""),
+        SYNC, "        conflicts.notice(Conflict(address", "        if (false) conflicts.notice(Conflict(address"),
     "our own upload counts as a conflict": (
         SYNC, "theirs != null && sameContent(out.text, theirs.content) ->", "theirs != null && name.isEmpty() ->"),
     "a conflict replaces what is being written": (SYNC, "            items.changedSince(item, out) -> Unit\n", ""),
@@ -47,7 +47,7 @@ CASES = {
     "a deletion that was already done ends the sync": (SYNC, "                    in GONE -> item.deleteLocal()\n", ""),
     "my decision overwrites whatever is there": (
         KEEP, "remote.updateMember(name, content(name, mine), ifETag = conflict.theirETag)", "remote.updateMember(name, content(name, mine))"),
-    "an unseen version is not shown": (KEEP, "            update(conflict.copy(theirs = now?.content, theirETag = now?.eTag))\n", ""),
+    "an unseen version is not shown": (KEEP, "            update(conflict.copy(theirs = now?.content, theirETag = now?.eTag, who = who(name)))\n", ""),
     "a decision whose answer got lost is asked again": (KEEP, "!sameContent(mine, now.content)", "true"),
     "both versions are the same event": (KEEP, "withNewUid(mine!!, uid)", "mine!!"),
     "trying again makes a third event": (
@@ -91,6 +91,10 @@ CASES = {
     "names go to the phone's log": (APP, '        Logger.getLogger("").level = Level.OFF\n', ""),
     "history never ends": (PLACES, '"at < ?"', '"at < 0*?"'),
     "a new calendar is chosen by itself": (PLACES, "chosen INTEGER NOT NULL DEFAULT 0", "chosen INTEGER NOT NULL DEFAULT 1"),
+    "an update of the app loses who it was": (PLACES, "        if (old < 2) {", "        if (false) {"),
+    "a conflict does not say who it was": (APP, ", conflicts, who(http, there)) {", ", conflicts) {"),
+    "after another change the wrong person is named": (KEEP, ", who = who(name)))", "))"),
+    "this phone is named as the other one": (WHOSE, "if (device == me) null else", "if (false) null else"),
     "signing out leaves the password usable": (SIGN, 'own("DELETE", ', 'own("GET", '),
 }
 

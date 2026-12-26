@@ -36,6 +36,7 @@ class CollectionSync<T : LocalResource>(
     private val remote: WebDavCollection,
     private val items: Items<T>,
     private val conflicts: Conflicts,
+    private val who: suspend (file: String) -> Someone? = { null },
     private val progress: (done: Int, of: Int) -> Unit = { _, _ -> }
 ) {
     private val local = items.local
@@ -183,7 +184,8 @@ class CollectionSync<T : LocalResource>(
 
     private suspend fun notice(kind: Conflict.Kind, name: String, mine: String?, theirs: MultiGetItem?) {
         // First kept, only then replaced in the calendar.
-        conflicts.notice(Conflict(address.toString(), name, kind, mine, theirs?.content, theirs?.eTag))
+        conflicts.notice(Conflict(address.toString(), name, kind, mine, theirs?.content, theirs?.eTag,
+            who = if (kind == Conflict.Kind.NOT_ALLOWED) null else who(name)))
         report.conflicts++
     }
 
