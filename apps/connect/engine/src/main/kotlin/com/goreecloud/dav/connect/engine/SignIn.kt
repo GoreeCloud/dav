@@ -163,7 +163,8 @@ class SignIn(private val redirect: URI, private val now: () -> Long = System::cu
         val state = State()
         val nonce = Nonce()
         val verifier = CodeVerifier()
-        val request = AuthenticationRequest.Builder(ResponseType.CODE, Scope("openid", "profile", "email", SCOPE), CLIENT, redirect).endpointURI(URI(identity.authorize))
+        // Identity adds the name and the email address by itself. It refuses a request for anything else than this.
+        val request = AuthenticationRequest.Builder(ResponseType.CODE, Scope("openid", SCOPE), CLIENT, redirect).endpointURI(URI(identity.authorize))
             .state(state).nonce(nonce).codeChallenge(verifier, CodeChallengeMethod.S256)
             .maxAge(FRESH_SECONDS)      // DAV makes a new password only after a recent sign-in
             .build()
