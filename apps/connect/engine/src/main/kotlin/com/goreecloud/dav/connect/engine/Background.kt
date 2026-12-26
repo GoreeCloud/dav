@@ -46,6 +46,31 @@ object Background {
     internal const val HOURLY = 1
     internal const val SOON = 2
 
+    /** The job for a change on the phone that is running at this moment, and whether something changed since it began. */
+    private var going: Any? = null
+    private var again = false
+
+    @Synchronized
+    internal fun began(job: Any) {
+        going = job
+        again = false
+    }
+
+    /** Whether something changed in the meantime, so that one more sync is needed. */
+    @Synchronized
+    internal fun ended(job: Any): Boolean {
+        if (going !== job)
+            return false
+        going = null
+        return again
+    }
+
+    @Synchronized
+    private fun waitsForTheRunningOne(): Boolean {
+        again = again || going != null
+        return going != null
+    }
+
     private fun jobs(context: Context) = context.getSystemService(JobScheduler::class.java)
 
     private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, SyncJob::class.java))
@@ -65,8 +90,12 @@ object Background {
      * As soon as Android lets us, and without a connection as soon as there is one. Android itself first waits half a
      * minute for more changes. An ordinary job would then wait again until several apps want something: on a real phone
      * that took minutes, and it can take half an hour. With [wait] it is an ordinary job, for what is not urgent.
+     *
+     * While such a job is running, planning it anew would stop it in the middle. So the next one starts when it is done.
      */
     fun soon(context: Context, wait: Long = 0) {
+        if (waitsForTheRunningOne())
+            return
         val job = job(context, SOON).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
         if (wait == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) job.setExpedited(true) else job.setMinimumLatency(wait)
         check(jobs(context).schedule(job.build()) == JobScheduler.RESULT_SUCCESS)
@@ -82,14 +111,28 @@ class SyncJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<Int, Job>()
 
+    /** Stands for the running job after a change. Android gives other [JobParameters] when it stops a job than when it starts it. */
+    @Volatile
+    private var soon: Any? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
+        val token = Any()
+        if (params.jobId == Background.SOON) {
+            soon = token
+            Background.began(token)
+        }
         running[params.jobId] = scope.launch {
             val connect = Connect.of(applicationContext)
             val stopped = connect.sync()
             ensureActive()
             if (connect.login == null)
                 Background.stop(applicationContext)
-            jobFinished(params, params.jobId == Background.SOON && stopped?.why in WAIT)
+            val later = params.jobId == Background.SOON && stopped?.why in WAIT
+            // Asked first, because Android may take this service away as soon as the job is finished.
+            val more = Background.ended(token)
+            jobFinished(params, later)
+            if (more && !later && connect.login != null)
+                Background.soon(applicationContext)
         }
         return true
     }
@@ -97,10 +140,15 @@ class SyncJob : JobService() {
     /** Android needs the phone for something else, or the connection is gone. A sync may end at any point. */
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
+        if (params.jobId == Background.SOON)
+            soon?.let(Background::ended)    // it starts again anyway
         return true
     }
 
-    override fun onDestroy() = scope.cancel()
+    override fun onDestroy() {
+        scope.cancel()
+        soon?.let(Background::ended)
+    }
 
     private companion object {
         /** These may be over in a moment. The others need the person, or the next hour. */

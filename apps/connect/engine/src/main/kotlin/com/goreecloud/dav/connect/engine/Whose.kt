@@ -12,9 +12,10 @@ import io.ktor.http.encodedPath
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
 
-/** Who made a change. [device] is only known when it was another device of the same person. */
-data class Someone(val name: String, val device: String? = null)
+/** Who made a change, and when it reached the server. [device] is only known when it was another device of the same person. */
+data class Someone(val name: String, val device: String? = null, val at: Instant? = null)
 
 /** Whose a calendar is. [by] is null for one's own, and [othersWrite] says whether others may change that one. */
 internal data class Belongs(val by: String?, val othersWrite: Boolean)
@@ -40,7 +41,7 @@ internal suspend fun whose(http: HttpClient, server: Url): Map<String, Belongs> 
 internal suspend fun lastChange(http: HttpClient, server: Url, collection: Url, file: String, me: String): Someone? = try {
     ask(http, server, "last-change", collection, file)?.let {
         val device = if (it.getBoolean("you")) shown(it.getString("device")) else null
-        if (device == me) null else shown(it.getString("by"))?.let { name -> Someone(name, device) }
+        if (device == me) null else shown(it.getString("by"))?.let { name -> Someone(name, device, Instant.ofEpochSecond(it.getLong("at"))) }
     }
 } catch (_: JSONException) {
     null

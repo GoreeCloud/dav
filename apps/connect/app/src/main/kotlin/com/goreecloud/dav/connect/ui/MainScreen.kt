@@ -126,14 +126,14 @@ fun ConflictScreen(number: Int, conflict: Conflict, question: Question, zone: Zo
                 if (one.day != null && one.day == other.day) Words(longDate(one.day), 17, 23, Modifier.padding(top = 26.dp, bottom = 10.dp), weight = FontWeight.SemiBold) else Gap(24)
                 Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
                     Side("This phone", one, other, conflict.noticed, zone, now, mine, Modifier.weight(1f)) { mine = true }
-                    Side(question.other, other, one, null, zone, now, !mine, Modifier.weight(1f)) { mine = false }
+                    Side(question.other, other, one, conflict.who?.at, zone, now, !mine, Modifier.weight(1f)) { mine = false }
                 }
                 Gap(26)
                 MainButton(if (mine) question.keepMine else question.keepTheirs, { onDecide(if (mine) Choice.MINE else Choice.THEIRS) }, enabled = !busy)
                 if (question.both) QuietButton(if (conflict.fileName.endsWith(".vcf")) "Keep both as two contacts" else "Keep both as two events", { onDecide(Choice.BOTH) })
             } else {
                 val only = one ?: other
-                if (only != null) Side(if (one != null) "This phone" else question.other, only, null, null, zone, now, true, Modifier.padding(top = 24.dp).fillMaxWidth(), null)
+                if (only != null) Side(if (one != null) "This phone" else question.other, only, null, if (one == null) conflict.who?.at else null, zone, now, true, Modifier.padding(top = 24.dp).fillMaxWidth(), null)
                 Gap(26)
                 if (question.keepMine.isNotEmpty()) {
                     // What keeps something comes first, what deletes it second.
@@ -152,7 +152,7 @@ fun ConflictScreen(number: Int, conflict: Conflict, question: Question, zone: Zo
 }
 
 @Composable
-private fun Side(who: String, version: Version, other: Version?, noticed: Instant?, zone: ZoneId, now: Instant, chosen: Boolean, modifier: Modifier, onChoose: (() -> Unit)?) {
+private fun Side(who: String, version: Version, other: Version?, known: Instant?, zone: ZoneId, now: Instant, chosen: Boolean, modifier: Modifier, onChoose: (() -> Unit)?) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier.clip(shape).background(if (chosen) look.tint else look.page)
@@ -160,7 +160,10 @@ private fun Side(who: String, version: Version, other: Version?, noticed: Instan
     ) {
         Words(who, 15, 20, color = if (chosen) look.onTint else look.brand, weight = FontWeight.SemiBold)
         val today = now.atZone(zone).toLocalDate()
-        (version.changed ?: noticed)?.let { at -> Words("${dayName(at.atZone(zone).toLocalDate(), today)}, ${timeOf(at, zone)}", 14, 19, color = look.soft) }
+        val at = version.changed ?: known
+        // Without a time the line stays, so that both versions stand at the same height.
+        if (at != null) Words("${dayName(at.atZone(zone).toLocalDate(), today)}, ${timeOf(at, zone)}", 14, 19, color = look.soft)
+        else if (other != null) Words("", 14, 19)
         Gap(12)
         if (other != null && version.title != other.title || other == null) Words(version.title, 19, 25, weight = FontWeight.Bold)
         if (version.day != null && (other == null || version.day != other.day)) Words(longDate(version.day), 16, 22, weight = FontWeight.Medium)

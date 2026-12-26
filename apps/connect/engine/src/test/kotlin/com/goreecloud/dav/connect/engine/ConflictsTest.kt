@@ -29,10 +29,10 @@ class ConflictsTest {
     @Test
     fun `what was noticed is kept as it is`() = runBlocking {
         store.notice(one)
-        store.notice(one.copy(fileName = "b.ics", kind = Kind.DELETED_HERE, mine = null, who = Someone("Anna")))
+        store.notice(one.copy(fileName = "b.ics", kind = Kind.DELETED_HERE, mine = null, who = Someone("Anna", at = now)))
         store.notice(one.copy(fileName = "c.ics", kind = Kind.DELETED_THERE, theirs = null, theirETag = null))
         assertEquals(
-            listOf(one.copy(id = 1), one.copy(id = 2, fileName = "b.ics", kind = Kind.DELETED_HERE, mine = null, who = Someone("Anna")),
+            listOf(one.copy(id = 1), one.copy(id = 2, fileName = "b.ics", kind = Kind.DELETED_HERE, mine = null, who = Someone("Anna", at = now)),
                 one.copy(id = 3, fileName = "c.ics", kind = Kind.DELETED_THERE, theirs = null, theirETag = null)),
             open()
         )
@@ -42,7 +42,7 @@ class ConflictsTest {
     @Test
     fun `an update keeps what was there`() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
-        fun old(name: String, table: String, row: String) = app.openOrCreateDatabase(name, 0, null).use { it.execSQL(table); it.execSQL(row); it.version = 1 }
+        fun old(name: String, table: String, row: String, version: Int = 1) = app.openOrCreateDatabase(name, 0, null).use { it.execSQL(table); it.execSQL(row); it.version = version }
         old("old-conflicts.db", "CREATE TABLE conflict (id INTEGER PRIMARY KEY AUTOINCREMENT, collection TEXT NOT NULL, file TEXT NOT NULL, " +
                 "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT)",
             "INSERT INTO conflict VALUES (7, '${one.collection}', 'a.ics', 'CHANGED_TWICE', 'mine', 'theirs', '1', ${now.toEpochMilli()}, NULL, NULL)")
@@ -51,6 +51,10 @@ class ConflictsTest {
             it.update(one.copy(id = 7, who = Someone("Anna", "tablet")))
             assertEquals(Someone("Anna", "tablet"), it.open().single().who)
         }
+        old("second-conflicts.db", "CREATE TABLE conflict (id INTEGER PRIMARY KEY AUTOINCREMENT, collection TEXT NOT NULL, file TEXT NOT NULL, " +
+                "kind TEXT NOT NULL, mine TEXT, theirs TEXT, their_etag TEXT, noticed INTEGER NOT NULL, settled INTEGER, choice TEXT, who TEXT, who_device TEXT)",
+            "INSERT INTO conflict VALUES (8, '${one.collection}', 'a.ics', 'CHANGED_TWICE', 'mine', 'theirs', '1', ${now.toEpochMilli()}, NULL, NULL, 'Anna', NULL)", 2)
+        StoredConflicts(app, "second-conflicts.db").use { assertEquals(listOf(one.copy(id = 8, who = Someone("Anna"))), it.open()) }
         old("old-places.db", "CREATE TABLE place (address TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, color INTEGER, may_write INTEGER NOT NULL, " +
                 "chosen INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 1, synced INTEGER, stopped TEXT)",
             "INSERT INTO place VALUES ('${one.collection}', 'EVENTS', 'Home', 5, 1, 1, 1, 9, NULL)")
