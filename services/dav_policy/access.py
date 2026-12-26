@@ -26,6 +26,11 @@ from .kept_versions import storage_with
 _CALLER = ContextVar("dav_caller", default=None)
 
 
+def nobody():
+    """What this thread does next is no device's doing. It may have served a phone just before."""
+    _CALLER.set(None)
+
+
 def _now():
     return int(time.time())
 

@@ -105,6 +105,11 @@ class KeptVersions:
                               (account, collection, item, item, limit)).fetchall()
         return [dict(zip(("change", "at", "item", "what", "old_version", "who"), row)) for row in rows]
 
+    def since(self):
+        """From when on everything was kept."""
+        with closing(self._journal._connect()) as db:
+            return db.execute("SELECT at FROM kept_since").fetchone()[0]
+
     def first_after(self, account, collection, at):
         """The number of the first change after this time, or None."""
         with closing(self._journal._connect()) as db:

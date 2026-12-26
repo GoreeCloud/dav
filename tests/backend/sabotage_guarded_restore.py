@@ -32,13 +32,15 @@ NAMES = "services/dav_policy/dav_observation.py"
 SHARED = "services/dav_policy/shared_with_me.py"
 WHOSE = "services/dav_policy/whose.py"
 JOURNAL = "services/dav_policy/recovery.py"
+MANAGE = "services/dav_policy/management.py"
+ADMIN_API = "services/dav_policy/admin_api.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {MODULE: ["guarded_restore", "attempted_restore", "deleted_restore"],
          ATTEMPTS: ["attempted_restore"], ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
          API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
          BACK: ["going_back"], NAMES: ["going_back"], SHARED: ["shared_with_me"], WHOSE: ["whose"], JOURNAL: ["whose"],
-         COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
+         MANAGE: ["admin_api"], ADMIN_API: ["admin_api"], COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # These start whole servers. Of the others they come last.
 SLOW = {"server", "snapshot_copy", "going_back"}
 # Name of what is taken away: (file if not MODULE, code, broken code).
@@ -242,6 +244,29 @@ CASES = {
     "restoring a copy mixes with what is there": (
         COPY, '    if any(data.iterdir()):\n        raise ValueError("the data folder is not empty")\n', ""),
     "a removed person keeps the devices": (ADMIN, "            site.keys.revoke(key_id, now=now)", "            pass"),
+    "everybody who signs in is an administrator": (ADMIN_API, " or you not in self._administrators:", ":"),
+    "any app may manage DAV": (ADMIN_API, "person.client_id != APP or ", ""),
+    "a permission for devices is enough to manage DAV": (ADMIN_API, 'SCOPE = "dav.admin"', 'SCOPE = "dav.devices.manage"'),
+    "an old sign-in changes something": (ADMIN_API, "            if not 0 <= now - person.signed_in_at <= seconds:", "            if False:"),
+    "a sign-in from the future counts": (ADMIN_API, "if not 0 <= now - person.signed_in_at <= seconds:", "if now - person.signed_in_at > seconds:"),
+    "an administrator can be taken out": (ADMIN_API, "        if parts[0] in self._administrators:", "        if False:"),
+    "administrators without the app are accepted": (SERVER, '        if administrators and APP not in identity["apps"]:', "        if False:"),
+    "a phone gets the blame for going back": (MANAGE, "            nobody()\n            with", "            with"),
+    "a change on an old view of the table counts": (
+        MANAGE, "        if policy.revision != revision:", "        if (revision := policy.revision) is None:"),
+    "an owner can be shut out of the own place": (MANAGE, "        if person == owner:", "        if False:"),
+    "access without an end": (MANAGE, "        if type(until) is not int or not now < until <= now + MAX_DAYS * DAY:", "        if type(until) is not int:"),
+    "somebody who may only look can change": (MANAGE, '{"look": READ,', '{"look": FULL,'),
+    "a person taken out keeps the devices": (
+        MANAGE, "        for key_id in devices:\n            self._site.keys.revoke(key_id, now=now)", "        for key_id in devices:\n            pass"),
+    "a person taken out can still sign in": (MANAGE, "        self._site.people.unlink_actor(person)", "        pass"),
+    "a person who comes back finds the old access": (MANAGE, "                self._withdraw_all(owner, name, person)", "                pass"),
+    "the device of somebody else is withdrawn": (MANAGE, "k.key_id == key_id and k.actor == person for", "k.key_id == key_id for"),
+    "a time that has not come yet": (MANAGE, "not 0 <= at <= now or", "not 0 <= at or"),
+    "the page shows titles of what stays": (MANAGE, '"stays": len(found["stays"])', '"stays": found["stays"]'),
+    "the time line shows more than it says": (
+        MANAGE, '{"at": c["at"], "what": c["what"]}', "c"),
+    "a name turns the text around": (MANAGE, "        return len(validate_identifier(text)) <= MAX_NAME", "        return 0 < len(text) <= MAX_NAME"),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -265,7 +290,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "whose", "device_api", "going_back", "kept_versions", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "whose", "device_api", "admin_api", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             names = {file: file.stem.removeprefix("test_") for file in files}
             files.sort(key=lambda file: (names[file] not in FIRST.get(module, ()), names[file] in SLOW))

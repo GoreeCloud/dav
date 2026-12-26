@@ -4,6 +4,7 @@ There is no release yet.
 
 ## December 26, 2026
 
+- **The server can be managed over the network,** as the base for DAV Admin. An administrator sees who may do what, gives and withdraws access, makes calendars, withdraws devices, takes people out and goes back in time. It is off until the settings on the server name an administrator with `administrators` under `[identity]`, and it needs a recent sign-in with GoreeCloud Identity. There is no page for it yet.
 - **DAV Connect says who shares a calendar,** such as "Shared by Anna", and which of one's own calendars others can change.
 - **A conflict says whose change the other one was.** It names the person, or one's own other device. The devices of others are not told. Changes from before this update have no name.
 - When a calendar app does not write down when an entry was changed, the conflict shows when the change reached the server. Both versions stand at the same height.
@@ -77,4 +78,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.18. Last edited: 2026-12-25T22:00:00Z.
+Internal document revision: rev.19. Last edited: 2026-12-26T23:45:22Z.
