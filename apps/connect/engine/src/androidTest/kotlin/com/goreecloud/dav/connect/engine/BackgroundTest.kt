@@ -140,6 +140,14 @@ class BackgroundTest {
         Background.soon(context)
         soon("one more sync after it") { ended.get() == 2 }
         assertEquals(began.get(), ended.get())
+
+        // One that was stopped in the middle does not hold up the next one.
+        Background.soon(context)
+        soon("a third sync") { began.get() == 3 }
+        Background.stop(context)
+        runBlocking { connect.rest() }
+        Background.soon(context)
+        soon("a sync after the stopped one") { ended.get() == 3 }
     }
 
     @Test

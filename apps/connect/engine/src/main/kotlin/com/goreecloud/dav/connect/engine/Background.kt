@@ -111,9 +111,16 @@ class SyncJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<Int, Job>()
 
+    /** Stands for the running job after a change. Android gives other [JobParameters] when it stops a job than when it starts it. */
+    @Volatile
+    private var soon: Any? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
-        if (params.jobId == Background.SOON)
-            Background.began(params)
+        val token = Any()
+        if (params.jobId == Background.SOON) {
+            soon = token
+            Background.began(token)
+        }
         running[params.jobId] = scope.launch {
             val connect = Connect.of(applicationContext)
             val stopped = connect.sync()
@@ -121,8 +128,10 @@ class SyncJob : JobService() {
             if (connect.login == null)
                 Background.stop(applicationContext)
             val later = params.jobId == Background.SOON && stopped?.why in WAIT
+            // Asked first, because Android may take this service away as soon as the job is finished.
+            val more = Background.ended(token)
             jobFinished(params, later)
-            if (Background.ended(params) && !later && connect.login != null)
+            if (more && !later && connect.login != null)
                 Background.soon(applicationContext)
         }
         return true
@@ -131,11 +140,15 @@ class SyncJob : JobService() {
     /** Android needs the phone for something else, or the connection is gone. A sync may end at any point. */
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
-        Background.ended(params)    // it starts again anyway
+        if (params.jobId == Background.SOON)
+            soon?.let(Background::ended)    // it starts again anyway
         return true
     }
 
-    override fun onDestroy() = scope.cancel()
+    override fun onDestroy() {
+        scope.cancel()
+        soon?.let(Background::ended)
+    }
 
     private companion object {
         /** These may be over in a moment. The others need the person, or the next hour. */
