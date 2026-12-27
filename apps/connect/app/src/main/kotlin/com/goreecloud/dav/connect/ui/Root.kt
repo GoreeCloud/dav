@@ -348,7 +348,9 @@ class Ask(val title: String, val text: String, val yes: String, val onYes: () ->
 @Composable
 fun TabIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
     val window = LocalConfiguration.current
-    Box(if (window.screenWidthDp in 340..599) modifier.width(88.dp) else modifier, Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), LocalContentColor.current) }
+    // The bar gives the place where somebody is its own color for words. Its icon is yellow.
+    val here = LocalContentColor.current == look.onHere
+    Box(if (window.screenWidthDp in 340..599) modifier.width(88.dp) else modifier, Alignment.Center) { Icon(icon, null, Modifier.size(22.dp), if (here) look.hereIcon else LocalContentColor.current) }
 }
 
 @Composable

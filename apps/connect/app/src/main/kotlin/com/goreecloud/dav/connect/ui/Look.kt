@@ -19,8 +19,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
@@ -37,24 +40,40 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 
-/** The colors of the approved drawings. */
+val Yellow = Color(0xFFFFD21F)
+val Ink = Color(0xFF141414)
+
+/**
+ * The colors of the approved drawings: white with yellow and black. Yellow is a ground under black, or an icon or a line on black.
+ * On white it is never text, a line or an icon, because it could not be seen well enough. ColorsTest watches over that.
+ */
 @Immutable
 data class Palette(
-    val page: Color, val text: Color, val soft: Color, val line: Color, val panel: Color, val brand: Color, val onBrand: Color,
-    val tint: Color, val onTint: Color, val hero: Color, val track: Color, val ring: Color, val good: Color, val warning: Color,
-    val onHero: Color, val off: Color, val knobOff: Color
+    val page: Color, val text: Color, val soft: Color, val line: Color, val panel: Color,
+    /** Words that can be tapped, icons and lines. */
+    val brand: Color, val onBrand: Color,
+    /** The main button. */
+    val fill: Color, val onFill: Color,
+    /** The small buttons and the middle of the portrait. */
+    val quiet: Color,
+    /** What is chosen of two. */
+    val tint: Color, val onTint: Color,
+    /** The place where somebody is, in the bar. */
+    val here: Color, val onHere: Color, val hereIcon: Color,
+    val hero: Color, val onHero: Color, val track: Color, val ring: Color, val good: Color, val onGood: Color, val warning: Color,
+    val on: Color, val knobOn: Color, val off: Color, val knobOff: Color
 )
 
-private val Light = Palette(
-    page = Color(0xFFFDFBF8), text = Color(0xFF1D1A18), soft = Color(0xFF6B625C), line = Color(0xFFECE5DD), panel = Color(0xFFF7EFE5),
-    brand = Color(0xFF9C3A0E), onBrand = Color(0xFFFFFFFF), tint = Color(0xFFFFE1CF), onTint = Color(0xFF742A09), hero = Color(0xFFFFD98A),
-    track = Color(0xFFF3C063), ring = Color(0xFF9C3A0E), good = Color(0xFF1F7A4C), warning = Color(0xFF8F5000), onHero = Color(0xFF742A09),
-    off = Color(0xFFD9CFC5), knobOff = Color(0xFFFFFFFF))
-private val Dark = Palette(
-    page = Color(0xFF151211), text = Color(0xFFF5EFEA), soft = Color(0xFFB8ADA5), line = Color(0xFF2E2623), panel = Color(0xFF221D1A),
-    brand = Color(0xFFFFB184), onBrand = Color(0xFF3A1300), tint = Color(0xFF4A2412), onTint = Color(0xFFFFB184), hero = Color(0xFF2E1A10),
-    track = Color(0xFF55301A), ring = Color(0xFFFFD98A), good = Color(0xFF7FD3A4), warning = Color(0xFFFFC36B), onHero = Color(0xFFFFD98A),
-    off = Color(0xFF4A403B), knobOff = Color(0xFFB8ADA5))
+internal val Light = Palette(
+    page = Color.White, text = Ink, soft = Color(0xFF5F5F5B), line = Color(0xFFE7E7E4), panel = Color(0xFFF4F4F1), brand = Ink, onBrand = Color.White,
+    fill = Yellow, onFill = Ink, quiet = Color(0xFFEFEFEB), tint = Color(0xFFFFF3BD), onTint = Ink, here = Ink, onHere = Color.White, hereIcon = Yellow,
+    hero = Color(0xFFF4F4F1), onHero = Color(0xFF4A4A46), track = Color(0xFFDDDDD8), ring = Ink, good = Ink, onGood = Yellow, warning = Ink,
+    on = Ink, knobOn = Yellow, off = Color(0xFFE7E7E4), knobOff = Color(0xFF5F5F5B))
+internal val Dark = Palette(
+    page = Color(0xFF101010), text = Color(0xFFF5F5F2), soft = Color(0xFFADADA8), line = Color(0xFF2C2C2A), panel = Color(0xFF1C1C1A), brand = Color(0xFFF5F5F2), onBrand = Ink,
+    fill = Yellow, onFill = Ink, quiet = Color(0xFF2C2C2A), tint = Color(0xFF3A3314), onTint = Color(0xFFF5F5F2), here = Color(0xFF343432), onHere = Color.White, hereIcon = Yellow,
+    hero = Color(0xFF1C1C1A), onHero = Color(0xFFCACAC5), track = Color(0xFF3A3A38), ring = Color(0xFFF5F5F2), good = Yellow, onGood = Ink, warning = Yellow,
+    on = Yellow, knobOn = Ink, off = Color(0xFF3A3A38), knobOff = Color(0xFFADADA8))
 
 private val LocalPalette = staticCompositionLocalOf { Light }
 val look: Palette @Composable get() = LocalPalette.current
@@ -63,11 +82,11 @@ private val LocalStill = staticCompositionLocalOf { false }
 @Composable
 fun ConnectTheme(dark: Boolean = isSystemInDarkTheme(), still: Boolean = false, content: @Composable () -> Unit) {
     val p = if (dark) Dark else Light
-    GoreeCloudExpressiveTheme(customAccent = Color(0xFF9C3A0E), darkTheme = dark, reduceMotion = still) {
+    GoreeCloudExpressiveTheme(customAccent = Yellow, darkTheme = dark, reduceMotion = still) {
         MaterialTheme(
             colorScheme = MaterialTheme.colorScheme.copy(
                 primary = p.brand, onPrimary = p.onBrand, primaryContainer = p.tint, onPrimaryContainer = p.onTint,
-                secondary = p.brand, onSecondary = p.onBrand, secondaryContainer = p.tint, onSecondaryContainer = p.text,
+                secondary = p.brand, onSecondary = p.onBrand, secondaryContainer = p.here, onSecondaryContainer = p.onHere,
                 tertiary = p.brand, onTertiary = p.onBrand, tertiaryContainer = p.tint, onTertiaryContainer = p.onTint,
                 background = p.page, onBackground = p.text, surface = p.page, onSurface = p.text, surfaceVariant = p.panel, onSurfaceVariant = p.soft,
                 surfaceContainerLowest = p.page, surfaceContainerLow = p.page, surfaceContainer = p.panel, surfaceContainerHigh = p.panel,
@@ -86,29 +105,38 @@ private val leftArc = path("M41.5 102.97A45 45 0 0 1 47.14 22.28")
 private val leftTip = path("M57.01 18.29L43.16 12.41L51.13 32.14Z")
 private val shoulders = path("M72 72V70C72 65 77 63.8 82 63.8C87 63.8 92 65 92 70V72Z")
 private val pageTop = path("M42.65 41H61.35A7.65 7.65 0 0 1 69 48.65V54.16H35V48.65A7.65 7.65 0 0 1 42.65 41Z")
-private val Orange = Color(0xFFFF7A3D)
-private val Brown = Color(0xFF5B1E04)
 
 private fun DrawScope.box(color: Color, x: Float, y: Float, w: Float, h: Float, r: Float) =
     drawRoundRect(color, Offset(x, y), Size(w, h), CornerRadius(r))
 
-/** In the space of the icon, 128 by 128. [behind] is the color that separates the page from the card. */
+/**
+ * In the space of the icon, 128 by 128. [behind] is the ground, which also separates the page from the card.
+ * The card is black, or white on a dark ground. The page is yellow, or white on a yellow ground.
+ */
 fun DrawScope.pageAndCard(behind: Color, alpha: Float = 1f) {
-    fun Color.a() = copy(alpha = alpha)
+    val gold = behind == Yellow
+    val dark = !gold && behind.luminance() < 0.2f
+    val card = if (dark) Color.White else Ink
+    val face = if (dark) Ink else Color.White
+    val mark = if (gold) Yellow else Color.White
+    // Fades as one picture, so that nothing shines through.
+    val canvas = drawContext.canvas
+    if (alpha < 1f) canvas.saveLayer(Rect(0f, 0f, 128f, 128f), Paint().also { it.alpha = alpha })
     rotate(11f, Offset(76f, 64f)) {
-        box(Orange.a(), 62f, 42f, 32f, 42f, 7f)
-        drawCircle(Brown.a(), 5f, Offset(82f, 56f))
-        drawPath(shoulders, Brown.a())
+        box(card, 62f, 42f, 32f, 42f, 7f)
+        drawCircle(face, 5f, Offset(82f, 56f))
+        drawPath(shoulders, face)
     }
     rotate(-9f, Offset(54f, 66f)) {
         box(behind, 30.5f, 36.5f, 43f, 56f, 11.65f)
-        box(Color.White.a(), 35f, 41f, 34f, 47f, 7.65f)
-        drawPath(pageTop, Orange.a())
-        box(Brown.a(), 40.21f, 59.32f, 9.18f, 9.18f, 2.66f)
-        box(Brown.a(), 54.61f, 59.32f, 9.18f, 9.18f, 2.66f)
-        box(Brown.a(), 40.21f, 73.66f, 9.18f, 9.18f, 2.66f)
-        box(Orange.a(), 54.61f, 73.66f, 9.18f, 9.18f, 2.66f)
+        box((if (gold) Color.White else Yellow), 35f, 41f, 34f, 47f, 7.65f)
+        drawPath(pageTop, card)
+        box(Ink, 40.21f, 59.32f, 9.18f, 9.18f, 2.66f)
+        box(Ink, 54.61f, 59.32f, 9.18f, 9.18f, 2.66f)
+        box(Ink, 40.21f, 73.66f, 9.18f, 9.18f, 2.66f)
+        box(mark, 54.61f, 73.66f, 9.18f, 9.18f, 2.66f)
     }
+    if (alpha < 1f) canvas.restore()
 }
 
 fun DrawScope.ringOfArrows(color: Color) {
@@ -124,7 +152,7 @@ fun DrawScope.ringOfArrows(color: Color) {
 /** The icon without its tile. The ring turns while the app works, unless the person wants less motion. */
 @Composable
 fun RingArt(size: Dp, behind: Color, modifier: Modifier = Modifier, turning: Boolean = false) {
-    val color = look.ring
+    val color = if (behind == Yellow) Ink else look.ring
     val angle = if (turning && !LocalStill.current) {
         val turn = rememberInfiniteTransition(label = "sync")
         val now by turn.animateFloat(0f, 360f, infiniteRepeatable(tween(2_400, easing = LinearEasing), RepeatMode.Restart), label = "ring")

@@ -49,7 +49,7 @@ It is signed with the development key, so a later signed app cannot replace it. 
 
 ## Screens
 
-The founder approved drawings of every screen. `GalleryTest` takes pictures of the real ones, and the checks on GitHub keep them for two weeks. `app/drawings.py` makes the Android icons, colors and widget layouts from the approved shapes; change it, not its results.
+The founder approved drawings of every screen. `GalleryTest` takes pictures of the real ones, and the checks on GitHub keep them for two weeks. `app/drawings.py` makes the Android icons, colors and widget layouts from the approved shapes; change it, not its results. The colors of the screens are in `ui/Look.kt`. Yellow is a ground under black, or stands on black. It is never text on white, and `ColorsTest` checks that all words can be read.
 
 A problem report opens GitHub in the browser with the text that the person saw. The app itself sends nothing there.
 
@@ -81,4 +81,4 @@ The checksums leave out six old libraries with known vulnerabilities, or with a 
 GPL-3.0-only, because the reused parts have that license. See [imports/davx5](../../imports/davx5/README.md). The text is in [LICENSE](../../LICENSE).
 
 ---
-Internal document revision: rev.4. Last edited: 2026-12-25T22:00:00Z.
+Internal document revision: rev.5. Last edited: 2026-12-27T15:08:47Z.

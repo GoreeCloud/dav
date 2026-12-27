@@ -6,7 +6,7 @@ There is no release yet.
 
 - **The server can be managed over the network,** as the base for DAV Admin. An administrator sees who may do what, gives and withdraws access, makes calendars, withdraws devices, takes people out and goes back in time. It is off until the settings on the server name an administrator with `administrators` under `[identity]`, and it needs a recent sign-in with GoreeCloud Identity.
 - **DAV Admin can be used.** It shows in one table who may see what, and changes it with a tap. It makes calendars, withdraws devices, and takes a calendar back in time after showing what would change. It works on a computer and a phone, in light and dark, and can be installed like an app. The server shows it when the settings name a key for it with `page_key_file`. It is not released.
-- **DAV Admin is white with yellow and black,** in light and in dark, with new icons for DAV, DAV Connect and DAV Admin. DAV Connect gets the same colors next.
+- **DAV Admin and DAV Connect are white with yellow and black,** in light and in dark, with new icons for DAV, DAV Connect and DAV Admin. In DAV Connect this covers every screen, both widgets and the app icon.
 - **DAV Connect says who shares a calendar,** such as "Shared by Anna", and which of one's own calendars others can change.
 - **A conflict says whose change the other one was.** It names the person, or one's own other device. The devices of others are not told. Changes from before this update have no name.
 - When a calendar app does not write down when an entry was changed, the conflict shows when the change reached the server. Both versions stand at the same height.
@@ -80,4 +80,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.21. Last edited: 2026-12-27T14:15:22Z.
+Internal document revision: rev.22. Last edited: 2026-12-27T15:08:47Z.
