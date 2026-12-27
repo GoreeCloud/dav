@@ -31,7 +31,7 @@ The password is kept encrypted, with a key that stays in Android's key store. Th
 
 ## In the background
 
-Android starts a sync every hour, and within about a minute after the person changes something. For that the app uses an expedited job. An ordinary one waits on a real phone until several apps want something. All calendars are in one Android account. Every address book has one of its own, because Android cannot tell them apart otherwise.
+Android starts a sync every hour, and within about a minute after the person changes something. For that the app uses an expedited job. An ordinary one waits on a real phone until several apps want something. Android can also put off telling the app, once by an hour. So the app watches the calendars and contacts itself too (`Background.watch`), and `Unsent` makes sure that it tries the same change only once. All calendars are in one Android account. Every address book has one of its own, because Android cannot tell them apart otherwise.
 
 Turning something off, or signing out, first sends what the server does not have yet. When that fails, nothing is removed, unless the person says that it may be lost.
 
@@ -81,4 +81,4 @@ The checksums leave out six old libraries with known vulnerabilities, or with a 
 GPL-3.0-only, because the reused parts have that license. See [imports/davx5](../../imports/davx5/README.md). The text is in [LICENSE](../../LICENSE).
 
 ---
-Internal document revision: rev.5. Last edited: 2026-12-27T15:08:47Z.
+Internal document revision: rev.6. Last edited: 2026-12-27T21:24:47Z.

@@ -2,6 +2,10 @@
 
 There is no release yet.
 
+## December 27, 2026
+
+- **DAV Connect notices a change on the phone itself,** in case Android is slow to tell it. In a day of observation ten of eleven changes were on the server after one to two minutes, but one took an hour, because Android put it off. Something that cannot be sent yet is not tried again and again.
+
 ## December 26, 2026
 
 - **The server can be managed over the network,** as the base for DAV Admin. An administrator sees who may do what, gives and withdraws access, makes calendars, withdraws devices, takes people out and goes back in time. It is off until the settings on the server name an administrator with `administrators` under `[identity]`, and it needs a recent sign-in with GoreeCloud Identity.
@@ -80,4 +84,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.22. Last edited: 2026-12-27T15:08:47Z.
+Internal document revision: rev.23. Last edited: 2026-12-27T21:24:47Z.
