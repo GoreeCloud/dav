@@ -101,6 +101,11 @@ class People:
                     return True
         return False
 
+    def actors(self):
+        """Every account that somebody at Identity is linked to."""
+        with closing(self._journal._connect()) as db:
+            return sorted(self._open(*row) for row in db.execute("SELECT person,payload FROM identity_links"))
+
     def actor(self, issuer, subject):
         person = self._id(issuer, subject)
         with closing(self._journal._connect()) as db:
@@ -111,34 +116,26 @@ class People:
         return self._journal.codec.open(("identity-link", person), stored).decode("ascii")
 
 
-class _Answer(Exception):
+class Answer(Exception):
     def __init__(self, status, error=None, *headers):
         self.status, self.headers = status, headers
         self.body = None if error is None else {"error": error}
 
 
-class DeviceApi:
-    """WSGI application in front of the calendar server.
+class JsonApi:
+    """Answers its own addresses in JSON, and passes everything else on."""
 
-    Without a verifier nobody can sign in here, but a device still looks after
-    its own password. about is the public notice for apps, or None.
-    """
-
-    def __init__(self, app, keys, people, verifier=None, *, about=None, whose=None, clock=lambda: int(time.time()), log=lambda word: None):
-        if (not isinstance(keys, DeviceKeys) or not isinstance(people, People)
-                or verifier is not None and not isinstance(verifier, IdentityVerifier)):
-            raise ValueError("invalid configuration")
-        self._app, self._keys, self._people, self._verifier = app, keys, people, verifier
-        self._about, self._whose, self._clock, self._log = about, whose, clock, log
+    def __init__(self, app, verifier, log):
+        self._app, self._verifier, self._log = app, verifier, log
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "")
-        if not path.startswith("/.goreecloud/") and path != ABOUT:
+        if not self._ours(path):
             return self._app(environ, start_response)
         try:
             status, body = self._answer(environ["REQUEST_METHOD"], path, environ)
             headers = ()
-        except _Answer as answer:
+        except Answer as answer:
             status, body, headers = answer.status, answer.body, answer.headers
         except Exception:
             # Say nothing about the cause to the caller.
@@ -154,7 +151,63 @@ class DeviceApi:
     @staticmethod
     def _only(method, *allowed):
         if method not in allowed:
-            raise _Answer(405, "method_not_allowed", ("Allow", ", ".join(allowed)))
+            raise Answer(405, "method_not_allowed", ("Allow", ", ".join(allowed)))
+
+    def _person(self, environ, scope):
+        kind, _, token = environ.get("HTTP_AUTHORIZATION", "").partition(" ")
+        if kind.lower() != "bearer" or not token:
+            raise Answer(401, "invalid_token", ("WWW-Authenticate", "Bearer"))
+        try:
+            return self._verifier.person(token, scope)
+        except Denied as denied:
+            self._log(denied.reason)
+            if denied.status == 503:
+                raise Answer(503, denied.code, ("Retry-After", "5")) from None
+            raise self._challenge(denied.status, denied.code,
+                                  f', scope="{scope}"' if denied.status == 403 else "") from None
+
+    @staticmethod
+    def _challenge(status, error, more):
+        return Answer(status, error, ("WWW-Authenticate", f'Bearer error="{error}"{more}'))
+
+    @staticmethod
+    def _json(environ, *fields, maybe=()):
+        """The body: exactly these fields, and maybe some of the others. What is in them is checked later."""
+        if environ.get("CONTENT_TYPE", "").partition(";")[0].strip().lower() != "application/json":
+            raise Answer(415, "json_required")
+        try:
+            size = int(environ.get("CONTENT_LENGTH") or -1)
+        except ValueError:
+            size = -1
+        if size > MAX_BODY:
+            raise Answer(413, "too_large")
+        try:
+            if size < 0:
+                raise ValueError
+            wanted = json.loads(environ["wsgi.input"].read(size))
+            if type(wanted) is not dict or not set(fields) <= wanted.keys() <= {*fields, *maybe}:
+                raise ValueError
+            return wanted
+        except Exception:
+            raise Answer(400, "invalid_request") from None
+
+
+class DeviceApi(JsonApi):
+    """WSGI application in front of the calendar server.
+
+    Without a verifier nobody can sign in here, but a device still looks after
+    its own password. about is the public notice for apps, or None.
+    """
+
+    def __init__(self, app, keys, people, verifier=None, *, about=None, whose=None, clock=lambda: int(time.time()), log=lambda word: None):
+        if (not isinstance(keys, DeviceKeys) or not isinstance(people, People)
+                or verifier is not None and not isinstance(verifier, IdentityVerifier)):
+            raise ValueError("invalid configuration")
+        super().__init__(app, verifier, log)
+        self._keys, self._people, self._about, self._whose, self._clock = keys, people, about, whose, clock
+
+    def _ours(self, path):
+        return path.startswith("/.goreecloud/") or path == ABOUT
 
     def _answer(self, method, path, environ):
         if path == OWN:
@@ -166,24 +219,24 @@ class DeviceApi:
             if path == PLACES:
                 return 200, {"places": self._whose.places(key, now=now)}
             if (last := self._whose.last_change(key, path[len(LAST):], now=now)) is None:
-                raise _Answer(404, "not_found")
+                raise Answer(404, "not_found")
             return 200, last
         if path == ABOUT and self._about is not None:
             self._only(method, "GET")
             return 200, self._about
         one = _ONE.fullmatch(path)
         if self._verifier is None or path != PATH and not one:
-            raise _Answer(404, "not_found")
+            raise Answer(404, "not_found")
         self._only(method, *(("DELETE",) if one else ("GET", "POST")))
-        person = self._person(environ)
+        person = self._person(environ, SCOPE)
         actor = self._people.actor(person.issuer, person.subject)
         if actor is None:
-            raise _Answer(403, "no_account")
+            raise Answer(403, "no_account")
         now = self._clock()
         own = [key for key in self._keys.list() if key.actor == actor]
         if one:
             if not any(key.key_id == one[1] for key in own):
-                raise _Answer(404, "not_found")
+                raise Answer(404, "not_found")
             self._keys.revoke(one[1], now=now)
             return 204, None
         if method == "GET":
@@ -193,9 +246,9 @@ class DeviceApi:
             raise self._challenge(401, "insufficient_user_authentication", f', max_age="{FRESH}"')
         name, actions, days = self._wanted(environ)
         if sum(key.usable(now) for key in own) >= MAX_DEVICES:
-            raise _Answer(409, "too_many_devices")
+            raise Answer(409, "too_many_devices")
         if any(key.device == name and key.usable(now) for key in own):
-            raise _Answer(409, "name_in_use")
+            raise Answer(409, "name_in_use")
         key, password = self._keys.issue(actor=actor, device=name, actions=actions, now=now,
                                          expires_at=now + days * 86400)
         return 201, self._show(key, now) | {"user": actor, "password": password}
@@ -217,47 +270,16 @@ class DeviceApi:
             name = password = ""
         key = self._keys.verify(name, password, now=now)
         if key is None:
-            raise _Answer(401, "invalid_password", ("WWW-Authenticate", 'Basic realm="GoreeCloud DAV", charset="UTF-8"'))
+            raise Answer(401, "invalid_password", ("WWW-Authenticate", 'Basic realm="GoreeCloud DAV", charset="UTF-8"'))
         return key
 
-    def _person(self, environ):
-        kind, _, token = environ.get("HTTP_AUTHORIZATION", "").partition(" ")
-        if kind.lower() != "bearer" or not token:
-            raise _Answer(401, "invalid_token", ("WWW-Authenticate", "Bearer"))
-        try:
-            return self._verifier.person(token, SCOPE)
-        except Denied as denied:
-            self._log(denied.reason)
-            if denied.status == 503:
-                raise _Answer(503, denied.code, ("Retry-After", "5")) from None
-            raise self._challenge(denied.status, denied.code,
-                                  f', scope="{SCOPE}"' if denied.status == 403 else "") from None
-
-    @staticmethod
-    def _challenge(status, error, more):
-        return _Answer(status, error, ("WWW-Authenticate", f'Bearer error="{error}"{more}'))
-
-    @staticmethod
-    def _wanted(environ):
-        if environ.get("CONTENT_TYPE", "").partition(";")[0].strip().lower() != "application/json":
-            raise _Answer(415, "json_required")
-        try:
-            size = int(environ.get("CONTENT_LENGTH") or -1)
-        except ValueError:
-            size = -1
-        if size > MAX_BODY:
-            raise _Answer(413, "too_large")
-        try:
-            if size < 0:
-                raise ValueError
-            wanted = json.loads(environ["wsgi.input"].read(size))
-            name, access, days = (wanted.pop(field) for field in ("name", "access", "days"))
-            if (wanted or type(name) is not str or not _NAME.fullmatch(name) or type(days) is not int
-                    or not 1 <= days <= MAX_DAYS):
-                raise ValueError
-            return name, _ACCESS[access], days
-        except Exception:
-            raise _Answer(400, "invalid_request") from None
+    def _wanted(self, environ):
+        wanted = self._json(environ, "name", "access", "days")
+        name, access, days = wanted["name"], wanted["access"], wanted["days"]
+        if (type(name) is not str or not _NAME.fullmatch(name) or type(days) is not int or not 1 <= days <= MAX_DAYS
+                or type(access) is not str or access not in _ACCESS):
+            raise Answer(400, "invalid_request")
+        return name, _ACCESS[access], days
 
     @staticmethod
     def _show(key, now):

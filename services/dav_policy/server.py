@@ -17,6 +17,7 @@ SETTINGS is a TOML file:
     client_key_file = "/etc/goreecloud-dav/dav-api.key"
     apps = ["dav-admin", "dav-connect-android"]
     address = "https://dav.example.org"     # tells apps where to sign in; may be left out
+    administrators = ["anna"]               # who may use DAV Admin; may be left out, then nobody may
 
     [history]                    # may be left out
     days = 365                   # how long old versions are kept
@@ -37,13 +38,15 @@ from urllib.parse import urlsplit
 import waitress
 
 from .access import configuration
+from .admin_api import APP, AdminApi
 from .device_api import SCOPE, DeviceApi, People
-from .device_keys import DeviceKeys
+from .device_keys import _NAME, DeviceKeys
 from .encrypted_recovery import FixturePayloadCodec
 from .engine import DavEngine
 from .family_spaces import FamilyPolicyStore
 from .identity_tokens import ClientKey, IdentityVerifier
 from .kept_versions import KeptVersions
+from .management import Management
 from .policy_gate import FixturePolicyGate
 from .recovery import MAX_PAYLOAD, RecoveryJournal
 from .whose import Names, Whose
@@ -99,11 +102,15 @@ def read_settings(path):
     if identity is not None:
         if type(identity) is not dict:
             raise BadSettings("missing or wrong setting: identity")
-        public = identity.pop("address", None)
+        public, administrators = identity.pop("address", None), identity.pop("administrators", [])
         take(identity, "identity.", issuer=str, client_key_file=str, apps=list)
         if public is not None and not _plain_address(public):
             raise BadSettings("identity.address must be https:// and a name, without a path")
-        identity["address"] = public
+        if type(administrators) is not list or any(type(a) is not str or not _NAME.fullmatch(a) for a in administrators):
+            raise BadSettings("identity.administrators must be names of accounts in DAV")
+        if administrators and APP not in identity["apps"]:
+            raise BadSettings(f'identity.administrators needs "{APP}" in identity.apps')
+        identity |= {"address": public, "administrators": administrators}
     if type(history) is not dict:
         raise BadSettings("missing or wrong setting: history")
     take(history, "history.", days=int)
@@ -220,6 +227,9 @@ def serve(settings, *, ready=lambda server: None):
                                         key=ClientKey.load(identity["client_key_file"]))
             notice = about(identity)
         app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, whose=site.whose, log=lambda word: log.warning("device page: %s", word))
+        if settings["identity"] and settings["identity"]["administrators"]:
+            app = AdminApi(app, Management(site), site.people, verifier, settings["identity"]["administrators"],
+                           log=lambda word: log.warning("admin page: %s", word))
         server = waitress.create_server(behind_https(app), **LIMITS, **where, url_scheme="https", ident=None, expose_tracebacks=False,
                                         clear_untrusted_proxy_headers=True)
         ready(server)

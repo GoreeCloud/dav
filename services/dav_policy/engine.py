@@ -24,6 +24,7 @@ import logging
 import os
 from pathlib import Path
 import pickle
+import re
 import shutil
 from tempfile import TemporaryDirectory
 
@@ -40,6 +41,8 @@ from .write_fence import PLAN
 
 _PREFIX = ".Radicale.tmp-restore-"
 _AT_FDCWD = -100
+# Where the engine and calendar apps keep the color.
+_COLOR = {"VCALENDAR": "ICAL:calendar-color", "VADDRESSBOOK": "INF:addressbook-color"}
 
 
 def _only_when_kept(change):
@@ -80,6 +83,35 @@ class DavEngine(Application):
                 raise ValueError("collection already exists")
             self._storage.create_collection(f"/{account}/")
             self._storage.create_collection(path, props={"tag": tag, "D:displayname": name})
+
+    def describe(self, places):
+        """What each place is called and what color it has, for an administrator. Leaves out what has no folder."""
+        found = {}
+        with self._storage.acquire_lock("r"):
+            for account, collection in places:
+                here = self._collection(_scope(account, collection))
+                if here is not None:
+                    color = here.get_meta(_COLOR[here.tag]) if here.tag in _COLOR else None
+                    found[account, collection] = {
+                        "title": here.get_meta("D:displayname") or collection,
+                        "kind": "contacts" if here.tag == "VADDRESSBOOK" else "calendar",
+                        # Some apps add two digits for how much shines through.
+                        "color": color[:7].lower() if color and re.fullmatch(r"#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", color) else None}
+        return found
+
+    def change_look(self, account, collection, *, title=None, color=None):
+        """For an administrator. Apps may not do this in a place of somebody else."""
+        path = _scope(account, collection)
+        with self._storage.acquire_lock("w", account, path=path):
+            here = self._collection(path)
+            if here is None:
+                raise KeyError("collection unavailable")
+            looks = dict(here.get_meta())
+            if title is not None:
+                looks["D:displayname"] = title
+            if color is not None:
+                looks[_COLOR[here.tag]] = color
+            here.set_meta(looks)
 
     def _missing(self, user, path, *actions):
         """True when family permissions apply and do not include all of these."""

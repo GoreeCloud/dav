@@ -10,10 +10,13 @@ A preview has a short code. Only that code does what the preview showed, and
 only while the collection is still the same.
 
 Whoever can run this has the key and the data anyway. So it does not ask the
-family permissions, and nothing of it can be reached over the network.
+family permissions. Over the network only an administrator who is signed in
+reaches it, through management.py.
 """
+from datetime import datetime, timezone
 from hashlib import sha256
 import io
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from radicale.rights import BaseRights
 
@@ -118,7 +121,15 @@ class GoingBack:
                 # What is there afterwards, or what goes away.
                 return title(now[step.resource] if step.action == "remove" else self._site.journal.recover(
                     preview.account, preview.collection, step.resource, step.target).decode())
-            return {"would": [{"item": s.resource, "action": s.action, "title": title_of(s)} for s in preview.steps],
+
+            def seen(text):
+                return None if text is None else facts(text)
+
+            def then(step):
+                return None if step.action == "remove" else seen(self._site.journal.recover(
+                    preview.account, preview.collection, step.resource, step.target).decode())
+            return {"would": [{"item": s.resource, "action": s.action, "title": title_of(s), "then": then(s), "now": seen(now.get(s.resource))}
+                              for s in preview.steps],
                     "stays": [{"item": name, "why": why} for name, why in preview.kept],
                     "unchanged": len(preview.unchanged), "code": right if preview.steps else None}
         if code != right:
@@ -128,6 +139,36 @@ class GoingBack:
         if result.status != "restored":
             raise ValueError(f"{result.status}: {result.reason}")
         return {"restored": len(preview.steps), "undo": result.run_id}
+
+
+def facts(text):
+    """What helps a person to see the difference: the name, and when it is. "start" is UTC when the zone is known."""
+    inside, start = False, None
+    for line in text.replace("\r\n ", "").replace("\r\n\t", "").split("\r\n"):
+        head, _, value = line.partition(":")
+        name, *settings = head.upper().split(";")
+        if name == "BEGIN":
+            # A time zone has times of its own, and so may an alarm.
+            inside = value.upper() in ("VEVENT", "VTODO")
+        elif inside and start is None and name in ("DTSTART", "DUE"):
+            zone = next((s.partition("=")[2].strip('"') for s in head.split(";")[1:] if s.upper().startswith("TZID=")), None)
+            start = _moment(value, zone)
+    return {"title": title(text), "start": start}
+
+
+def _moment(value, zone):
+    try:
+        if len(value) == 8:
+            return datetime.strptime(value, "%Y%m%d").date().isoformat()
+        when = datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S")
+        if value.endswith("Z"):
+            return when.isoformat() + "Z"
+        if zone is not None:
+            return when.replace(tzinfo=ZoneInfo(zone)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return when.isoformat()
+    except (ValueError, ZoneInfoNotFoundError):
+        # Something odd is left out, never guessed.
+        return None
 
 
 def title(text):
