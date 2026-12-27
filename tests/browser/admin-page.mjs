@@ -38,6 +38,9 @@ try {
   await page.goto(address + "/");
   ok(page.url() === home + "sign-in", "the plain address leads to the sign-in page");
   await picture(page, "sign-in");
+  // Yellow and white could not be told apart well enough for text.
+  const poor = await page.evaluate(() => [...document.querySelectorAll("*")].filter(one => { const color = getComputedStyle(one).color; return one.childNodes.length && color === "rgb(255, 210, 31)"; }).length);
+  ok(poor === 0, "no text is yellow");
   await signIn(page);
   await page.getByRole("dialog", {name: "Tip 1 of 3"}).waitFor();
   ok(page.url().startsWith(home), "signing in leads into the app, with a tip");
@@ -116,7 +119,8 @@ try {
   await page.getByRole("button", {name: "Dark"}).click();
   await page.reload();
   await page.getByRole("heading", {name: "Settings"}).waitFor();
-  ok(await page.evaluate(() => getComputedStyle(document.body).backgroundColor) === "rgb(21, 18, 17)", "the dark look stays chosen");
+  ok(await page.evaluate(() => getComputedStyle(document.body).backgroundColor) === "rgb(16, 16, 16)", "the dark look stays chosen");
+  ok(await page.locator(".side img.night").isVisible() && !await page.locator(".side img.day").isVisible(), "the black icon stands on the dark page");
   ok(await page.getByText("anna@example.org. Runs this server").count() === 1, "the profile is shown");
   await picture(page, "settings-dark");
 
