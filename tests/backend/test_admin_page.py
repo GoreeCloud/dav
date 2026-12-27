@@ -301,10 +301,11 @@ class AdminPageTests(unittest.TestCase):
         self.data("GET", "me", expected=401)
         self.jar = {}
         self.sign_in()
-        for _ in range(23):
-            self.now += 1790
+        # Also one that is used all the time ends after twelve hours.
+        for seconds in [1790] * 24 + [239]:
+            self.now += seconds
             self.data("GET", "me")
-        self.now += 2100 - 70
+        self.now += 1
         self.data("GET", "me", expected=401)
 
     def test_many_at_once_do_not_fill_the_memory(self):
