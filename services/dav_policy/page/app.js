@@ -13,7 +13,6 @@ const ICONS = {
   right: "M9 5l7 7-7 7", left: "M15 5l-7 7 7 7", bin: "M5 7h14M9.500 7V4.500h5V7M7 7l1 12.500h8L17 7", none: "M7 12h10",
   cal: "M7 5h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM4 10h16M8.500 3v4M15.500 3v4",
 };
-const FACES = ["#9c3a0e", "#1f6f6b", "#3566b8", "#8a4bb0", "#8a5a00", "#a3365f", "#2f7d4f", "#5a5f6e"];
 const COLORS = [["Orange", "#d9480f"], ["Green", "#2f7d4f"], ["Blue", "#3566b8"], ["Sand", "#a68a7b"], ["Purple", "#8a4bb0"], ["Gold", "#c2860a"], ["Teal", "#1f6f6b"], ["Rose", "#b83b62"]];
 const NAV = [["share", "Sharing", "sharing"], ["people", "People", "people"], ["back", "Go back", "back"], ["gear", "Settings", "settings"]];
 const DAY = 86400, WEEKS = 14;
@@ -43,7 +42,7 @@ function s(tag, props, ...inside) {
 }
 const icon = (name, size = 22, width = 2) => s("svg", {width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": width,
   "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"}, s("path", {d: ICONS[name]}));
-const mark = size => h("img", {src: new URL("icons/app-icon.svg", import.meta.url).href, width: size, height: size, alt: ""});
+const mark = size => [["day", "app-icon"], ["night", "app-icon-dark"]].map(([cls, name]) => h("img", {cls, src: new URL(`icons/${name}.svg`, import.meta.url).href, width: size, height: size, alt: ""}));
 
 function kept(name, value) {
   try {
@@ -83,9 +82,9 @@ const byKind = kind => data.places.filter(place => place.kind === kind);
 const link = place => `${encodeURIComponent(place.owner)}/${encodeURIComponent(place.place)}`;
 
 function face(id, size = "") {
-  const at = data.people.findIndex(one => one.id === id), words = person(id).name.trim().split(/\s+/u);
+  const words = person(id).name.trim().split(/\s+/u);
   const letters = words.length > 1 ? [...words[0]][0] + [...words.at(-1)][0] : [...words[0]].slice(0, 2).join("");
-  return h("span", {cls: "f " + size, color: FACES[(at < 0 ? 0 : at) % FACES.length], "aria-hidden": "true"}, words.length > 1 ? letters.toUpperCase() : letters);
+  return h("span", {cls: "f " + size, "aria-hidden": "true"}, words.length > 1 ? letters.toUpperCase() : letters);
 }
 
 // ---- Asking the server
@@ -395,10 +394,10 @@ async function goBack(owner, name, given) {
     for (const one of line) if (one.at >= start) full[Math.min(bins - 1, Math.floor(x(one.at) / 9))]++;
     const most = Math.max(...full, 4);
     rail.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    rail.replaceChildren(s("rect", {x: x(at), y: 0, width: Math.max(0, width - x(at)), height: floor, fill: "var(--ti)", opacity: .55, rx: 10}),
-      ...full.flatMap((count, bin) => { const tall = 12 + (floor - 40) * count / most; return count ? [s("rect", {x: bin * 9 + 1, y: floor - tall, width: 6, height: tall, rx: 3, fill: bin * 9 < x(at) ? "var(--so)" : "var(--br)", opacity: bin * 9 < x(at) ? .45 : 1})] : []; }),
-      s("path", {d: `M0 ${floor}H${width}`, stroke: "var(--li)", "stroke-width": 2}), s("path", {d: `M${x(at)} 0V${floor}`, stroke: "var(--br)", "stroke-width": 3}),
-      s("circle", {class: "knob", cx: x(at), cy: floor, r: 13, fill: "var(--br)"}), s("circle", {cx: x(at), cy: floor, r: 5, fill: "var(--on)"}));
+    rail.replaceChildren(s("rect", {x: x(at), y: 0, width: Math.max(0, width - x(at)), height: floor, fill: "var(--ti)", opacity: .8, rx: 10}),
+      ...full.flatMap((count, bin) => { const tall = 12 + (floor - 40) * count / most; return count ? [s("rect", {x: bin * 9 + 1, y: floor - tall, width: 6, height: tall, rx: 3, fill: bin * 9 < x(at) ? "var(--so)" : "var(--ln)", opacity: bin * 9 < x(at) ? .45 : 1})] : []; }),
+      s("path", {d: `M0 ${floor}H${width}`, stroke: "var(--li)", "stroke-width": 2}), s("path", {d: `M${x(at)} 0V${floor}`, stroke: "var(--ln)", "stroke-width": 3}),
+      s("circle", {class: "knob", cx: x(at), cy: floor, r: 12}), s("circle", {cx: x(at), cy: floor, r: 4.5, fill: "var(--on)"}));
     rail.setAttribute("aria-valuenow", at);
     rail.setAttribute("aria-valuetext", moment(at));
     title.textContent = narrow.matches && midnight(end) - midnight(at) < 7 * DAY ? `${day(at, {weekday: "long"})}, ${clock(at)}` : moment(at);
