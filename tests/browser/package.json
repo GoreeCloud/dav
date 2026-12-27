@@ -1,0 +1,9 @@
+{
+  "name": "dav-browser-test",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

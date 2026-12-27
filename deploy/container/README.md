@@ -27,7 +27,7 @@ The build stops with an error on a wrong library, a failed check, a critical or 
 
 | Folder | Holds | Rights |
 | --- | --- | --- |
-| `/etc/goreecloud-dav` | `dav.toml`, the key of the history and DAV's key for Identity. The keys must belong to user 10001 and be readable only by it | Read-only, except while the administrator's tool prepares the server |
+| `/etc/goreecloud-dav` | `dav.toml`, the key of the history, DAV's key for Identity and, for the pages of DAV Admin, one more key for Identity. The keys must belong to user 10001 and be readable only by it | Read-only, except while the administrator's tool prepares the server |
 | `/var/lib/goreecloud-dav` | The data folder | Writable. It must be on a disk of this computer, not on network storage |
 | `/run/goreecloud-dav` | The socket file for the web server in front, which brings HTTPS | Writable, shared with that web server, which must run as user or group 10001 |
 

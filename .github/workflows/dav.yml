@@ -30,6 +30,23 @@ jobs:
       - name: Remove one safeguard at a time
         run: '"$RUNNER_TEMP/dav/test/bin/python" -B tests/backend/sabotage_guarded_restore.py'
 
+  # The real pages and server parts in the Chrome of the runner, with a made-up family.
+  page:
+    name: DAV Admin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/setup.sh "$RUNNER_TEMP/dav"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tests/browser
+      - name: Use DAV Admin in a browser
+        run: node tests/browser/admin-page.mjs "$RUNNER_TEMP/dav/test/bin/python"
+        env:
+          BROWSER_CHANNEL: chrome
+
   # vdirsyncer is an independent program. It finds and syncs by itself.
   client:
     name: Calendar app

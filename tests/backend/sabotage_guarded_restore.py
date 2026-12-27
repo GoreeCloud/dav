@@ -34,13 +34,15 @@ WHOSE = "services/dav_policy/whose.py"
 JOURNAL = "services/dav_policy/recovery.py"
 MANAGE = "services/dav_policy/management.py"
 ADMIN_API = "services/dav_policy/admin_api.py"
+PAGE = "services/dav_policy/admin_page.py"
+SIGN_IN = "services/dav_policy/sign_in.py"
 # Where to look first, so that most cases end after a few tests. All of the
 # other tests still run when these notice nothing.
 FIRST = {MODULE: ["guarded_restore", "attempted_restore", "deleted_restore"],
          ATTEMPTS: ["attempted_restore"], ACCESS: ["device_access"], KEYS: ["device_keys"], GATE: ["device_access"], TOKENS: ["identity_tokens"],
          API: ["device_api"], SERVER: ["server"], ADMIN: ["server", "snapshot_copy"], COPY: ["snapshot_copy"], KEPT: ["kept_versions", "going_back"],
          BACK: ["going_back"], NAMES: ["going_back"], SHARED: ["shared_with_me"], WHOSE: ["whose"], JOURNAL: ["whose"],
-         MANAGE: ["admin_api"], ADMIN_API: ["admin_api"], COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
+         MANAGE: ["admin_api"], ADMIN_API: ["admin_api"], PAGE: ["admin_page"], SIGN_IN: ["admin_page"], COLLECTION: ["collection_restore"], ENGINE: ["collection_restore", "device_access"], FENCE: ["fenced_restore"]}
 # These start whole servers. Of the others they come last.
 SLOW = {"server", "snapshot_copy", "going_back"}
 # Name of what is taken away: (file if not MODULE, code, broken code).
@@ -267,6 +269,30 @@ CASES = {
     "the time line shows more than it says": (
         MANAGE, '{"at": c["at"], "what": c["what"]}', "c"),
     "a name turns the text around": (MANAGE, "        return len(validate_identifier(text)) <= MAX_NAME", "        return 0 < len(text) <= MAX_NAME"),
+    "the sign-in answer may be for somebody else's browser": (PAGE, 'secrets.compare_digest(given.get("state", "").encode(), begun.state.encode())', "True"),
+    "a sign-in answer works twice": (PAGE, "begun, until = self._starts.pop(", "begun, until = self._starts.get("),
+    "a sign-in may wait for days": (PAGE, "begun is None or now >= until or", "begun is None or"),
+    "the answer may come from another Identity": (PAGE, 'given.get("iss", self._verifier.issuer) != self._verifier.issuer', "False"),
+    "anybody opens the pages": (PAGE, " or actor not in self._administrators:", ":"),
+    "a sign-in of somebody else is left open": (PAGE, "                self._sign_in.end(tokens.refresh, now)", "                pass"),
+    "the two tokens may be of two people": (PAGE, "person.subject != tokens.subject or ", ""),
+    "another site can change something": (PAGE, "        if environ.get(\"HTTP_X_DAV_ADMIN\") != \"1\" or not self._own_page(", "        if False and not self._own_page("),
+    "another site can read": (PAGE, "environ.get(\"HTTP_X_DAV_ADMIN\") != \"1\" or ", ""),
+    "another site can sign somebody out": (PAGE, "            if not self._own_page(environ):", "            if False:"),
+    "a sign-in never ends by itself": (PAGE, "            if now - session.used >= IDLE or now - session.began >= LONGEST:", "            if now - session.began >= LONGEST:"),
+    "a sign-in in use never ends": (PAGE, "now - session.used >= IDLE or now - session.began >= LONGEST:", "now - session.used >= IDLE:"),
+    "signing out forgets only the cookie": (PAGE, "            session = self._sessions.pop(_name(word), None)", "            session = self._sessions.get(_name(word))"),
+    "signing out leaves the sign-in at Identity": (PAGE, "session.refresh and not self._sign_in.end(session.refresh, now)", "False"),
+    "a sign-in that Identity ended goes on": (PAGE, '        if seen[0].startswith("401") and', "        if False and"),
+    "scripts can read the cookie": (PAGE, "Path=/; Secure; HttpOnly; SameSite=Lax", "Path=/; Secure; SameSite=Lax"),
+    "a page runs any script": (PAGE, "script-src 'self';", "script-src 'self' 'unsafe-inline';"),
+    "an old page gets files of the new one": (PAGE, " and version == self._files.version and", " and"),
+    "the sign-in answer may be an old one": (SIGN_IN, '        if not secrets.compare_digest(str(claims.get("nonce", "")).encode(), begun.nonce.encode()):', "        if False:"),
+    "the sign-in answer may be for another app": (SIGN_IN, "        if audience not in (self._client, [self._client]) or", "        if"),
+    "an old sign-in counts as fresh": (SIGN_IN, "        if begun.fresh and signed_in < now - 300:", "        if False:"),
+    "a stolen code is of use": (SIGN_IN, '"code_verifier": begun.verifier}', '"code_verifier": ""}'),
+    "an ID token stands in for an access token": (TOKENS, '        if header.get("typ") != kind:', "        if False:"),
+    "pages without an address of their own": (SERVER, "or public is None or not administrators):", "or not administrators):"),
     "the fence does not say when the engine is done": (
         FENCE, "            restore_attempts.mark_ended(self._journal, attempt)", "            pass"),
 }
@@ -290,7 +316,7 @@ def main():
             shutil.copytree(product, copy, ignore=shutil.ignore_patterns(".git", "docs", "__pycache__"))
             (copy / module).write_text(broken)
             files = [copy / "tests" / f"test_{name}.py" for name in ("device_keys", "identity_tokens")]
-            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "whose", "device_api", "admin_api", "going_back", "kept_versions", "server", "snapshot_copy")]
+            files += [copy / "tests/backend" / f"test_{name}.py" for name in ("device_access", "shared_with_me", "whose", "device_api", "admin_api", "admin_page", "going_back", "kept_versions", "server", "snapshot_copy")]
             files += sorted((copy / "tests/backend").glob("test_*_restore.py"))
             names = {file: file.stem.removeprefix("test_") for file in files}
             files.sort(key=lambda file: (names[file] not in FIRST.get(module, ()), names[file] in SLOW))

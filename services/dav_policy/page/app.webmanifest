@@ -1,0 +1,24 @@
+{
+  "id": "/.goreecloud/app/",
+  "name": "GoreeCloud DAV Admin",
+  "short_name": "DAV Admin",
+  "description": "Your family's calendars and contacts, and who may open them",
+  "start_url": "/.goreecloud/app/",
+  "scope": "/.goreecloud/app/",
+  "display": "standalone",
+  "background_color": "#fdfbf8",
+  "theme_color": "#9c3a0e",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {"src": "files/{{version}}/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "files/{{version}}/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "files/{{version}}/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "files/{{version}}/icons/icon-monochrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome"}
+  ],
+  "shortcuts": [
+    {"name": "Who may see what", "url": "/.goreecloud/app/#/sharing"},
+    {"name": "Go back in time", "url": "/.goreecloud/app/#/back"}
+  ]
+}

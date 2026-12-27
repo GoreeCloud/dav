@@ -105,6 +105,10 @@ class KeptVersions:
                               (account, collection, item, item, limit)).fetchall()
         return [dict(zip(("change", "at", "item", "what", "old_version", "who"), row)) for row in rows]
 
+    @property
+    def days(self):
+        return self._days
+
     def since(self):
         """From when on everything was kept."""
         with closing(self._journal._connect()) as db:
