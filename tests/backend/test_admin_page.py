@@ -88,7 +88,7 @@ class AdminPageTests(unittest.TestCase):
         refresh = f"refresh-{self.number}"
         self.refreshes[refresh] = who, at
         access = self.identity.token(**({"sub": who, "jti": f"a{self.number}", "iat": self.now, "exp": self.now + 300, "auth_time": at,
-                                         "scope": "openid dav.admin"} | self.wrong.get("access", {})))
+                                         "scope": "openid dav.server.manage"} | self.wrong.get("access", {})))
         answer = {"access_token": access, "refresh_token": refresh, "expires_in": 300, "token_type": "Bearer"}
         if begun is not None:
             claims = {"iss": self.identity.issuer, "sub": who, "aud": APP, "azp": APP, "iat": self.now, "exp": self.now + 300, "auth_time": at,
@@ -158,7 +158,7 @@ class AdminPageTests(unittest.TestCase):
         self.assertNotIn("{{", page)
         wanted = self.begin()
         self.assertEqual({k: wanted[k] for k in ("response_type", "client_id", "redirect_uri", "scope", "code_challenge_method")},
-                         {"response_type": "code", "client_id": APP, "redirect_uri": ADDRESS + BACK, "scope": "openid dav.admin", "code_challenge_method": "S256"})
+                         {"response_type": "code", "client_id": APP, "redirect_uri": ADDRESS + BACK, "scope": "openid dav.server.manage", "code_challenge_method": "S256"})
         self.assertNotIn("prompt", wanted)
         self.assertEqual(set(self.jar), {START})
         self.ask("GET", f"signed-in?code=code-1&state={wanted['state']}", expected=303)

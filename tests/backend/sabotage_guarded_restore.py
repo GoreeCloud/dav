@@ -248,7 +248,7 @@ CASES = {
     "a removed person keeps the devices": (ADMIN, "            site.keys.revoke(key_id, now=now)", "            pass"),
     "everybody who signs in is an administrator": (ADMIN_API, " or you not in self._administrators:", ":"),
     "any app may manage DAV": (ADMIN_API, "person.client_id != APP or ", ""),
-    "a permission for devices is enough to manage DAV": (ADMIN_API, 'SCOPE = "dav.admin"', 'SCOPE = "dav.devices.manage"'),
+    "a permission for devices is enough to manage DAV": (ADMIN_API, 'SCOPE = "dav.server.manage"', 'SCOPE = "dav.devices.manage"'),
     "an old sign-in changes something": (ADMIN_API, "            if not 0 <= now - person.signed_in_at <= seconds:", "            if False:"),
     "a sign-in from the future counts": (ADMIN_API, "if not 0 <= now - person.signed_in_at <= seconds:", "if now - person.signed_in_at > seconds:"),
     "an administrator can be taken out": (ADMIN_API, "        if parts[0] in self._administrators:", "        if False:"),
