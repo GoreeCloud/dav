@@ -4,12 +4,15 @@ package com.goreecloud.dav.connect.engine
 import android.Manifest
 import android.accounts.AccountManager
 import android.app.job.JobScheduler
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
+import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
@@ -21,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,6 +68,7 @@ class BackgroundTest {
     @After
     fun end() {
         Timing(context).rightAway = true
+        Background.quiet = 60_000
         Background.stop(context)
         // A stopped sync still finishes its step, and that needs the files that are closed below.
         runBlocking { connect.rest() }
@@ -126,6 +131,70 @@ class BackgroundTest {
         soon("the contact on the server") { count(book) == 1 }
         soon("the end of both syncs") { places.all().all { it.stopped == null } && connect.history().sumOf { it.sent.added } == 2 }
         assertEquals("0", one(Events.CONTENT_URI, Events.DIRTY, "${Events.CALENDAR_ID}=$calendarId"))
+    }
+
+    /** On a real phone Android once told the app about a change only after an hour. Here it never does. */
+    @Test
+    fun whatIWriteReachesTheServerEvenWhenAndroidDoesNotTell() {
+        ready()
+        val main = AccountManager.get(context).getAccountsByType("com.goreecloud.dav.connect").single()
+        ContentResolver.setSyncAutomatically(main, CalendarContract.AUTHORITY, false)
+        ContentResolver.setSyncAutomatically(bookAccount!!, ContactsContract.AUTHORITY, false)
+        onlyWhatIsPlannedHere()
+        Timing(context).rightAway = true
+        Background.quiet = 1_000
+        Background.watch(context)
+        writeEvent("Dentist")
+        soon("the event on the server", 300) { count(calendar) == 1 }
+        // It goes on watching.
+        writeContact("Aunt")
+        soon("the contact on the server", 300) { count(book) == 1 }
+        soon("nothing left to send") { Unsent(context).now() == 0 }
+        val syncs = AtomicInteger()
+        looking = { syncs.incrementAndGet() }
+        writeEvent("Swimming")
+        soon("the second event on the server", 300) { count(calendar) == 2 }
+        // What the app itself writes does not wake it again and again.
+        Thread.sleep(20_000)
+        assertTrue("${syncs.get()} syncs for one event", syncs.get() in 1..2)
+    }
+
+    @Test
+    fun theSameChangeIsTriedOnce() {
+        ready()
+        onlyWhatIsPlannedHere()
+        val unsent = Unsent(context)
+        assertEquals(0, unsent.now())
+        assertFalse(unsent.isNew(0))
+        writeEvent("Dentist")
+        val first = unsent.now()
+        assertTrue(unsent.isNew(first))
+        unsent.tried(first)
+        assertFalse(unsent.isNew(unsent.now()))
+        resolver.update(Events.CONTENT_URI, contentValuesOf(Events.TITLE to "Dentist at ten"), "${Events.CALENDAR_ID}=$calendarId", null)
+        assertTrue(unsent.isNew(unsent.now()))
+        assertNull(runBlocking { connect.sync() })
+        assertEquals(0, unsent.now())
+        val aunt = writeContact("Aunt")
+        val second = unsent.now()
+        assertTrue(unsent.isNew(second))
+        resolver.delete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, aunt), null, null)
+        assertTrue(unsent.now() != second)
+    }
+
+    @Test
+    fun itWatchesOnlyWhenChangesAreSentRightAway() {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        ready()
+        onlyWhatIsPlannedHere()
+        Background.start(context)
+        assertNull(jobs.getPendingJob(Background.WATCH))
+        Timing(context).rightAway = true
+        Background.start(context)
+        assertEquals(2, jobs.getPendingJob(Background.WATCH)?.triggerContentUris?.size)
+        Timing(context).rightAway = false
+        Background.start(context)
+        assertNull(jobs.getPendingJob(Background.WATCH))
     }
 
     /** Android stops a running job when the same one is planned again. */
@@ -222,7 +291,7 @@ class BackgroundTest {
         Background.start(context)
         assertEquals(Left.DONE, runBlocking { connect.signOut(evenUnsent = true) })
         Background.soon(context)
-        soon("the end of the hourly sync") { jobs.getPendingJob(Background.HOURLY) == null }
+        soon("the end of the hourly sync and of watching") { jobs.getPendingJob(Background.HOURLY) == null && jobs.getPendingJob(Background.WATCH) == null }
     }
 
     @Test

@@ -212,7 +212,7 @@ private class TimingState(private val app: ConnectApp, awake: Boolean, val askAw
     var minutes by mutableIntStateOf(app.timing.everyMinutes)
         private set
     var awake by mutableStateOf(awake)
-    fun onRightAway(yes: Boolean) { rightAway = yes; app.timing.rightAway = yes }
+    fun onRightAway(yes: Boolean) { rightAway = yes; app.timing.rightAway = yes; Background.start(app) }
     fun onMinutes(often: Int) { minutes = often; app.timing.everyMinutes = often; Background.start(app) }
 }
 
