@@ -44,7 +44,7 @@ class Management:
         """The table of DAV Admin: every place, everybody who uses DAV, and who may do what."""
         places = [(owner, name) for owner, name in self._site.policies.collections()]
         looks = self._site.engine.describe(places)
-        return {"people": self._people(now, {owner for owner, _ in places}),
+        return {"kept_days": self._site.history.days, "people": self._people(now, {owner for owner, _ in places}),
                 "places": [self._place(owner, name, looks[owner, name], now) for owner, name in places if (owner, name) in looks]}
 
     def person(self, person, *, now):

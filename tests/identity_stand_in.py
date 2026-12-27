@@ -48,6 +48,8 @@ def certificate(folder):
 class Identity:
     def __init__(self, folder, client):
         self.client, self.requests, self.proofs, self.revoked = client, [], set(), set()
+        # Further addresses, for tests that sign in.
+        self.more = {}
         self.keys, self.down, self.change = [jwk(KEY, "one")], False, lambda path, answer: answer
         path = certificate(folder)
         outer = self
@@ -75,13 +77,17 @@ class Identity:
         self.server.server_close()
 
     def answer(self, handler, form):
-        path = handler.path.removeprefix("/realms/family")
+        path, _, query = handler.path.removeprefix("/realms/family").partition("?")
+        form = form or parse_qs(query)
         self.requests.append(path)
         at = self.issuer
         if path == "/.well-known/openid-configuration":
-            out = {"issuer": at, "jwks_uri": at + "/certs", "introspection_endpoint": at + "/introspect"}
+            out = {"issuer": at, "jwks_uri": at + "/certs", "introspection_endpoint": at + "/introspect", "authorization_endpoint": at + "/auth",
+                   "token_endpoint": at + "/token", "revocation_endpoint": at + "/revoke"}
         elif path == "/certs":
             out = {"keys": self.keys}
+        elif path in self.more:
+            out = None if self.down else self.more[path]({name: values[0] for name, values in form.items()})
         else:
             out = self.introspect({name: values[0] for name, values in form.items()})
         status, kind, out = 200, "application/json", self.change(path, out)

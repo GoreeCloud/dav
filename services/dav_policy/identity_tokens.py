@@ -128,6 +128,13 @@ class _Remote:
         return at.path
 
     def json(self, path, form=None):
+        status, result = self.ask(path, form)
+        if status != 200 or result is None:
+            raise OSError("unusable answer")
+        return result
+
+    def ask(self, path, form=None):
+        """The status, and the JSON in the answer or None. An error can carry an answer too."""
         connection = http.client.HTTPSConnection(self._at.hostname, self._at.port, timeout=TIMEOUT, context=self._context)
         try:
             headers = {"Accept": "application/json"}
@@ -137,12 +144,10 @@ class _Remote:
             answer = connection.getresponse()
             body = answer.read(MAX_ANSWER + 1)
             kind = answer.headers.get_content_type()
-            if answer.status != 200 or len(body) > MAX_ANSWER or kind not in ("application/json", "application/jwk-set+json"):
-                raise OSError("unusable answer")
+            if len(body) > MAX_ANSWER or kind not in ("application/json", "application/jwk-set+json"):
+                return answer.status, None
             result = json.loads(body)
-            if type(result) is not dict:
-                raise OSError("unusable answer")
-            return result
+            return answer.status, result if type(result) is dict else None
         finally:
             connection.close()
 
@@ -188,6 +193,24 @@ class IdentityVerifier:
         self._keys_path = self._check_path = None
         self._lock, self._keys, self._fetched, self._failed = Lock(), None, 0, None
 
+    @property
+    def issuer(self):
+        return self._issuer
+
+    @property
+    def remote(self):
+        return self._remote
+
+    def metadata(self):
+        metadata = self._remote.json(urlsplit(self._issuer).path + "/.well-known/openid-configuration")
+        if metadata.get("issuer") != self._issuer:
+            raise ValueError("invalid issuer metadata")
+        return metadata
+
+    def id_claims(self, token):
+        """What an ID token of this issuer says. For whom it is and when it was made is for the caller to check."""
+        return self._signed(token, "JWT")
+
     def person(self, token, scope):
         """Return who is calling, or raise Denied."""
         claims = self._signed(token)
@@ -212,7 +235,7 @@ class IdentityVerifier:
             raise Denied("insufficient_scope", "scope")
         return person
 
-    def _signed(self, token):
+    def _signed(self, token, kind="at+jwt"):
         if type(token) is not str or not 0 < len(token) <= MAX_TOKEN:
             raise _refuse("size")
         try:
@@ -222,7 +245,8 @@ class IdentityVerifier:
             raise _refuse("format") from None
         if header.get("alg") != "RS256" or "crit" in header:
             raise _refuse("format")
-        if header.get("typ") != "at+jwt":
+        # Neither kind may stand in for the other.
+        if header.get("typ") != kind:
             raise _refuse("type")
         # Only a token of our issuer may cause a request.
         if early.get("iss") != self._issuer:
@@ -269,9 +293,7 @@ class IdentityVerifier:
         return Person(self._issuer, claims["sub"], claims["client_id"], claims["auth_time"])
 
     def _find_endpoints(self):
-        metadata = self._remote.json(urlsplit(self._issuer).path + "/.well-known/openid-configuration")
-        if metadata.get("issuer") != self._issuer:
-            raise ValueError("invalid issuer metadata")
+        metadata = self.metadata()
         self._check_path = self._remote.path(metadata.get("introspection_endpoint"))
         self._keys_path = self._remote.path(metadata.get("jwks_uri"))
 

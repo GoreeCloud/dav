@@ -14,9 +14,12 @@ No third-party source code is stored here, except for the few lines of Radicale 
 | [tzdata](https://pypi.org/project/tzdata/) | 2026.6 | Apache-2.0 | Engine: time zone data |
 | [cryptography](https://github.com/pyca/cryptography) | 51.0.1 | Apache-2.0 or BSD-3-Clause | Encrypted history |
 | [PyJWT](https://github.com/jpadilla/pyjwt) | 2.15.1 | MIT | Reads and signs tokens for the sign-in |
+| [Inter](https://github.com/rsms/inter), as packed by Fontsource 6.0.0, [stored here](services/dav_policy/page/LICENSE-inter.txt) | 4 | OFL-1.1 | The letters of DAV Admin |
 | [Waitress](https://github.com/Pylons/waitress) | 3.0.2 | ZPL-2.1 | Web server |
 | [cffi](https://pypi.org/project/cffi/) | 2.1.1 | MIT-0 | Needed by cryptography |
 | [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | Needed by cffi |
+
+The browser test uses [Playwright](https://github.com/microsoft/playwright) 1.66.1 (Apache-2.0). It is not part of DAV.
 
 DAV Connect, the Android app, uses these. Only GoreeCloud UI is stored here:
 
@@ -46,4 +49,4 @@ The licenses come from each package's own metadata and license files, read on De
 This is a careful reading, not legal advice.
 
 ---
-Internal document revision: rev.5. Last edited: 2026-12-25T11:40:20Z.
+Internal document revision: rev.6. Last edited: 2026-12-27T05:41:07Z.
