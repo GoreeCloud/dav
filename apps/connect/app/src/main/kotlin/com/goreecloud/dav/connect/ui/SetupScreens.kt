@@ -111,11 +111,11 @@ fun AllowStep(calendar: Permit, contacts: Permit, notices: Permit, wants: Set<Ki
             StepTop(2, onBack) { c ->
                 val d = 1.dp.toPx()
                 fun box(color: Color, x: Float, y: Float, w: Float, h: Float, r: Float) = drawRoundRect(color, Offset(c.x + (x - 195) * d, c.y + (y - 146) * d), Size(w * d, h * d), CornerRadius(r * d))
-                box(if (dark) Color(0xFF8A4320) else Color(0xFF5B1E04), 161f, 92f, 68f, 112f, 15f)
+                box(if (dark) Color(0xFF6E6E6A) else Ink, 161f, 92f, 68f, 112f, 15f)
                 box(Color.White, 167f, 98f, 56f, 100f, 10f)
-                box(Color(0xFFFF7A3D), 167f, 98f, 56f, 20f, 10f)
-                box(Color(0xFFFF7A3D), 167f, 108f, 56f, 10f, 0f)
-                drawPath(Path().apply { moveTo(c.x - 14 * d, c.y + 8 * d); lineTo(c.x - 4 * d, c.y + 18 * d); lineTo(c.x + 15 * d, c.y - 2 * d) }, Color(0xFF1F7A4C), style = Stroke(9 * d, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                box(Yellow, 167f, 98f, 56f, 20f, 10f)
+                box(Yellow, 167f, 108f, 56f, 10f, 0f)
+                drawPath(Path().apply { moveTo(c.x - 14 * d, c.y + 8 * d); lineTo(c.x - 4 * d, c.y + 18 * d); lineTo(c.x + 15 * d, c.y - 2 * d) }, Ink, style = Stroke(9 * d, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         },
         bottom = { MainButton(if (!missing || given.none { it }) if (missing) "Continue without them" else "Continue" else if (given[1]) "Continue with contacts only" else "Continue with the calendar only", onNext) }
@@ -133,9 +133,9 @@ fun KeepStep(rightAway: Boolean, onRightAway: (Boolean) -> Unit, every: String, 
     top = {
         StepTop(3, onBack) { c ->
             val d = 1.dp.toPx()
-            drawCircle(Color.White, 52 * d, c)
-            drawCircle(Color(0xFFFF7A3D), 52 * d, c, style = Stroke(9 * d))
-            drawPath(Path().apply { moveTo(c.x, c.y - 31 * d); lineTo(c.x, c.y); lineTo(c.x + 19 * d, c.y + 12 * d) }, Color(0xFF5B1E04), style = Stroke(9 * d, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawCircle(Yellow, 52 * d, c)
+            drawCircle(Ink, 52 * d, c, style = Stroke(9 * d))
+            drawPath(Path().apply { moveTo(c.x, c.y - 31 * d); lineTo(c.x, c.y); lineTo(c.x + 19 * d, c.y + 12 * d) }, Ink, style = Stroke(9 * d, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     },
     bottom = { MainButton("Finish", onNext) }
@@ -193,7 +193,7 @@ fun ReadyScreen(shown: Shown, onTour: () -> Unit, onCalendar: () -> Unit) {
     Sheet(
         top = {
             Hill(440.dp, curve = 40.dp, draw = {
-                scatter(if (light) Color.White else Color(0xFFFFD98A), if (light) 1f else .35f, Triple(.077f, 78, .55f), Triple(.856f, 96, .45f), Triple(.062f, 214, .35f), Triple(.887f, 236, .4f), Triple(.144f, 346, .45f), Triple(.8f, 356, .55f))
+                scatter(Yellow, if (light) 1f else .35f, Triple(.077f, 78, .55f), Triple(.856f, 96, .45f), Triple(.062f, 214, .35f), Triple(.887f, 236, .4f), Triple(.144f, 346, .45f), Triple(.8f, 356, .55f))
             }) { RingArt(300.dp, p.hero, Modifier.align(Alignment.TopCenter).padding(top = 62.dp)) }
         },
         bottom = {

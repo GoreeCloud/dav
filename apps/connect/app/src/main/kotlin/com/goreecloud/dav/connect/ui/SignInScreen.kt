@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.goreecloud.dav.connect.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,16 +49,18 @@ fun SignInScreen(
     var user by rememberSaveable { mutableStateOf("") }
     var word by remember { mutableStateOf("") }     // never kept anywhere but here
     val busy = state is SigningIn.Working || state is SigningIn.InBrowser
-    val squares = if (look.page.red > 0.5f) Color.White else Color(0xFFFFD98A)
-    val strength = if (look.page.red > 0.5f) 1f else 0.35f
+    val halo = if (look.page.red > 0.5f) Color(0xFFFFEB9C) else Color(0xFF4D431A)
     val send = { if (byPassword) onPassword(address, user, word) else onBrowser(address) }
     val page: @Composable () -> Unit = {
         Sheet(
             top = {
-                Hill(if (byPassword) 236.dp else 396.dp, curve = 40.dp, draw = {
-                    if (!byPassword) scatter(squares, strength, Triple(.07f, 88, .55f), Triple(.835f, 108, .4f), Triple(.05f, 204, .3f), Triple(.86f, 212, .3f), Triple(.15f, 304, .4f), Triple(.8f, 324, .55f))
-                }) {
-                    RingArt(if (byPassword) 128.dp else 236.dp, look.hero, Modifier.align(Alignment.Center).statusBarsPadding().offset(y = (-6).dp))
+                // The ring stands on a yellow sun.
+                Hill(if (byPassword) 236.dp else 396.dp, curve = 40.dp) {
+                    Box(Modifier.align(Alignment.Center).statusBarsPadding().offset(y = (-6).dp), Alignment.Center) {
+                        if (!byPassword) Box(Modifier.size(328.dp).background(halo, CircleShape))
+                        Box(Modifier.size(if (byPassword) 164.dp else 254.dp).background(Yellow, CircleShape))
+                        RingArt(if (byPassword) 122.dp else 197.dp, Yellow)
+                    }
                 }
             },
             bottom = {

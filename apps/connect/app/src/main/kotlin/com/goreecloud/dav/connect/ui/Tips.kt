@@ -61,8 +61,7 @@ private val tips = listOf(
     Tip(Spot.ACTIVITY, "See what came and went", "Every event and contact that was sent or received, day by day."))
 val lastTip = tips.lastIndex
 
-private val Night = Color(0xFF2A1208)
-private val Gold = Color(0xFFFFD98A)
+private val Night = Color(0xFF101010)
 
 /** Covers the real screen and leaves one real control in the light. */
 @Composable
@@ -101,21 +100,21 @@ fun TipOver(number: Int, spots: Spots, onNext: () -> Unit, onStop: () -> Unit) {
             if (hole != null) {
                 val round = if (tip.spot == Spot.RING) hole.width / 2 else 20.dp.toPx()
                 drawRoundRect(Color.Black, hole.topLeft, hole.size, CornerRadius(round), blendMode = BlendMode.Clear)
-                drawRoundRect(Gold, hole.topLeft, hole.size, CornerRadius(round), style = Stroke(3.dp.toPx()))
-                drawLine(Gold, Offset(across, if (below) hole.bottom else hole.top), Offset(across, end), 3.dp.toPx())
+                drawRoundRect(Yellow, hole.topLeft, hole.size, CornerRadius(round), style = Stroke(3.dp.toPx()))
+                drawLine(Yellow, Offset(across, if (below) hole.bottom else hole.top), Offset(across, end), 3.dp.toPx())
                 drawCircle(Night, 8.dp.toPx(), Offset(across, end))
-                drawCircle(Gold, 8.dp.toPx(), Offset(across, end), style = Stroke(5.dp.toPx()))
+                drawCircle(Yellow, 8.dp.toPx(), Offset(across, end), style = Stroke(5.dp.toPx()))
             }
         }
         val top = if (hole == null) maxHeight * 0.4f else if (below) with(d) { end.toDp() } + 30.dp else (with(d) { end.toDp() } - 250.dp).coerceAtLeast(48.dp)
         Column(Modifier.offset(y = top.coerceAtMost(maxHeight - 260.dp).coerceAtLeast(24.dp)).padding(horizontal = 24.dp).widthIn(max = 480.dp)) {
             Text(tip.title, color = Color.White, fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-            Text(tip.text, Modifier.padding(top = 8.dp), Color(0xFFFBE6D2), fontSize = 17.sp, lineHeight = 25.sp)
+            Text(tip.text, Modifier.padding(top = 8.dp), Color(0xFFDDDDD8), fontSize = 17.sp, lineHeight = 25.sp)
             Row(Modifier.padding(top = 22.dp), Arrangement.spacedBy(10.dp)) {
-                Button(onNext, Modifier.focusRequester(focus).heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(Gold, Color(0xFF4A1A04))) {
+                Button(onNext, Modifier.focusRequester(focus).heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(Yellow, Ink)) {
                     Text(if (number == lastTip) "Done" else "Got it", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
-                if (number < lastTip) TextButton(onStop, Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFFE9C4))) {
+                if (number < lastTip) TextButton(onStop, Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF5F5F2))) {
                     Text("No more tips", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }

@@ -65,10 +65,10 @@ private val print = listOf(
 /** The letters that stand in for a photo, inside the lines that every GoreeCloud profile has. */
 @Composable
 private fun Portrait(letters: String) {
-    val lines = if (look.page.red > 0.5f) look.brand else look.ring
+    val lines = look.brand
     Box(Modifier.size(108.dp).clearAndSetSemantics { contentDescription = "No photo yet. The letters $letters stand in" }, Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) { scale(size.width / 240f, Offset.Zero) { for (line in print) drawPath(line, lines, style = Stroke(9f)) } }
-        Box(Modifier.size(56.dp).background(look.tint, CircleShape), Alignment.Center) { Text(letters, color = look.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        Box(Modifier.size(56.dp).background(look.quiet, CircleShape), Alignment.Center) { Text(letters, color = look.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
     }
 }
 

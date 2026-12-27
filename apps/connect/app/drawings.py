@@ -24,10 +24,11 @@ TOP = "M42.65 41H61.35A7.65 7.65 0 0 1 69 48.65V{0}H35V48.65A7.65 7.65 0 0 1 42.
 TIPS = ("M70.99 109.71L84.84 115.59L76.87 95.86Z", "M57.01 18.29L43.16 12.41L51.13 32.14Z")
 def ring(c):
     return "\n".join([line("M86.5 25.03A45 45 0 0 1 80.86 105.72", c, 8), line("M41.5 102.97A45 45 0 0 1 47.14 22.28", c, 8)] + [line(t, c, 4, f' android:fillColor="{c}"') for t in TIPS])
-def cards(cut, O="#FFFF7A3D", B="#FF5B1E04", W="#FFFFFFFF"):
-    a = group("\n".join([fill(rr(62, 42, 32, 42, 7), O), fill(circle(82, 56, 5), B), fill(SH, B)]), rotation=11, pivotX=76, pivotY=64)
-    b = group("\n".join([fill(rr(30.5, 36.5, 43, 56, 11.65), cut), fill(rr(35, 41, 34, 47, 7.65), W), fill(TOP.format("54.16"), O)] +
-              [fill(rr(x, y, 9.18, 9.18, 2.66), c) for x, y, c in ((40.21, 59.32, B), (54.61, 59.32, B), (40.21, 73.66, B), (54.61, 73.66, O))]), rotation=-9, pivotX=54, pivotY=66)
+def cards(cut, C="@color/icon_ring", F="@color/icon_face", P="#FFFFD21F", B="#FF141414", W="#FFFFFFFF"):
+    # C: the card and the top of the page. F: the face on the card. P: the page. B: its days. W: the marked day.
+    a = group("\n".join([fill(rr(62, 42, 32, 42, 7), C), fill(circle(82, 56, 5), F), fill(SH, F)]), rotation=11, pivotX=76, pivotY=64)
+    b = group("\n".join([fill(rr(30.5, 36.5, 43, 56, 11.65), cut), fill(rr(35, 41, 34, 47, 7.65), P), fill(TOP.format("54.16"), C)] +
+              [fill(rr(x, y, 9.18, 9.18, 2.66), c) for x, y, c in ((40.21, 59.32, B), (54.61, 59.32, B), (40.21, 73.66, B), (54.61, 73.66, W))]), rotation=-9, pivotX=54, pivotY=66)
     return a + "\n" + b
 def mono(c="#FF000000"):
     # Everything outside the page: a large box one way, the page the other way round.
@@ -46,10 +47,10 @@ put("drawable/widget_art.xml", vector(67, 120, group(ring("@color/icon_ring") + 
 put("drawable/widget_sync_icon.xml", vector(26, 24, line("M20 11A8 8 0 0 0 5.5 7.5M4 4V8H8M4 13A8 8 0 0 0 18.5 16.5M20 20V16H16", "@color/widget_on_button", 2.3)))
 shape = lambda c, r: f'<shape {NS}>\n    <solid android:color="@color/{c}" />\n    <corners android:radius="{r}dp" />\n</shape>'
 put("drawable/widget_ground.xml", shape("widget_ground", 32))
-put("drawable/widget_button.xml", f'<ripple {NS} android:color="#33FFFFFF">\n    <item><shape android:shape="oval"><solid android:color="@color/widget_button" /></shape></item>\n</ripple>')
+put("drawable/widget_button.xml", f'<ripple {NS} android:color="#33000000">\n    <item><shape android:shape="oval"><solid android:color="@color/widget_button" /></shape></item>\n</ripple>')
 colors = lambda d: "<resources>\n" + "\n".join(f'    <color name="{a}">{b}</color>' for a, b in d.items()) + "\n</resources>"
-put("values/colors.xml", colors(dict(brand="#9C3A0E", page="#FDFBF8", icon_tile="#FFD98A", icon_ring="#9C3A0E", widget_ground="#FFD98A", widget_text="#3A1300", widget_soft="#7A3A16", widget_button="#9C3A0E", widget_on_button="#FFFFFF")))
-put("values-night/colors.xml", colors(dict(brand="#FFB184", page="#151211", icon_tile="#2E1408", icon_ring="#FFD98A", widget_ground="#2A1C14", widget_text="#FFF4EA", widget_soft="#DCB99F", widget_button="#FF7A3D", widget_on_button="#3A1300")))
+put("values/colors.xml", colors(dict(brand="#141414", page="#FFFFFF", icon_tile="#FFFFFF", icon_ring="#141414", icon_face="#FFFFFF", widget_ground="#FFFFFF", widget_text="#141414", widget_soft="#5F5F5B", widget_button="#FFD21F", widget_on_button="#141414")))
+put("values-night/colors.xml", colors(dict(brand="#F5F5F2", page="#101010", icon_tile="#141414", icon_ring="#FFFFFF", icon_face="#141414", widget_ground="#1C1C1A", widget_text="#F5F5F2", widget_soft="#ADADA8", widget_button="#FFD21F", widget_on_button="#141414")))
 style = lambda p: f'<resources>\n    <style name="Theme.Connect" parent="{p}">\n        <item name="android:windowBackground">@color/page</item>\n    </style>\n</resources>'
 put("values/themes.xml", style("android:Theme.Material.Light.NoActionBar")); put("values-night/themes.xml", style("android:Theme.Material.NoActionBar"))
 put("values/strings.xml", '<resources>\n    <string name="app_name">DAV Connect</string>\n    <string name="widget_state">State</string>\n    <string name="widget_state_about">Whether your calendar and contacts are up to date</string>\n    <string name="widget_sync">State and sync</string>\n    <string name="widget_sync_about">What came and went today, and a button to sync now</string>\n    <string name="example_title">Up to date</string>\n    <string name="example_ago">2 min ago</string>\n    <string name="example_today">3 events and 1 contact today</string>\n</resources>')

@@ -96,7 +96,7 @@ fun MainScreen(shown: Shown, now: Instant, around: PaddingValues, onSync: () -> 
             for (kind in listOf(Kind.EVENTS, Kind.CONTACTS)) {
                 val some = shown.places.filter { it.there.kind == kind }
                 if (some.isEmpty()) continue
-                Words(if (kind == Kind.EVENTS) "Calendars" else "Contacts", 15, 20, Modifier.padding(top = if (first) 20.dp else 16.dp).semantics { heading() }, look.brand, FontWeight.SemiBold)
+                Words(if (kind == Kind.EVENTS) "Calendars" else "Contacts", 15, 20, Modifier.padding(top = if (first) 20.dp else 16.dp).semantics { heading() }, look.soft, FontWeight.SemiBold)
                 some.forEachIndexed { i, place ->
                     SwitchLine(
                         place.name, detailOf(place, shown), place.chosen, { onSwitch(place, it) }, if (first && i == minOf(2, some.lastIndex)) Modifier.spot(spots, Spot.SWITCH) else Modifier,
@@ -182,7 +182,7 @@ fun ActivityScreen(days: List<Day>, around: PaddingValues) =
             Heading("Activity", size = 32, line = 38)
             if (days.isEmpty()) Softly("Nothing came or went yet. As soon as something changes, you see it here for a month.", Modifier.padding(top = 12.dp))
             for (day in days) {
-                Words(day.name, 15, 20, Modifier.padding(top = 22.dp).semantics { heading() }, look.brand, FontWeight.SemiBold)
+                Words(day.name, 15, 20, Modifier.padding(top = 22.dp).semantics { heading() }, look.soft, FontWeight.SemiBold)
                 day.moments.forEachIndexed { i, moment ->
                     Line(moment.title, moment.detail, last = i == day.moments.lastIndex, min = 63.dp, start = {
                         Icon(when (moment.way) { Way.CAME -> Icons.came; Way.WENT -> Icons.went; Way.DELETED -> Icons.bin; Way.WAITED -> Icons.clock }, null, tint = look.brand)

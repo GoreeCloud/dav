@@ -94,7 +94,7 @@ fun Softly(text: String, modifier: Modifier = Modifier, color: Color = look.soft
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) = Button(
     onClick, modifier.fillMaxWidth().heightIn(min = 58.dp), enabled, RoundedCornerShape(20.dp),
-    ButtonDefaults.buttonColors(look.brand, look.onBrand)
+    ButtonDefaults.buttonColors(look.fill, look.onFill)
 ) { Text(text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
 
 @Composable
@@ -105,7 +105,7 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) = Button(
     onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 18.dp),
-    colors = ButtonDefaults.buttonColors(look.tint, look.onTint)
+    colors = ButtonDefaults.buttonColors(look.quiet, look.text)
 ) { Text(text, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold) }
 
 @Composable
@@ -117,13 +117,13 @@ fun LinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 /** The switch itself. The row around it takes the taps and speaks. */
 @Composable
 fun Knob(on: Boolean, modifier: Modifier = Modifier) = Box(
-    modifier.size(48.dp, 28.dp).background(if (on) look.brand else look.off, CircleShape)
-) { Box(Modifier.offset(if (on) 23.dp else 3.dp, 3.dp).size(22.dp).background(if (on) look.onBrand else look.knobOff, CircleShape)) }
+    modifier.size(48.dp, 28.dp).background(if (on) look.on else look.off, CircleShape)
+) { Box(Modifier.offset(if (on) 23.dp else 3.dp, 3.dp).size(22.dp).background(if (on) look.knobOn else look.knobOff, CircleShape)) }
 
 @Composable
 fun Done(modifier: Modifier = Modifier, describe: String = "Allowed") = Box(
     modifier.size(34.dp).background(look.good, CircleShape), Alignment.Center
-) { Icon(Icons.check, describe, Modifier.size(20.dp), look.page) }
+) { Icon(Icons.check, describe, Modifier.size(20.dp), look.onGood) }
 
 @Composable
 fun Go() = Icon(Icons.next, null, Modifier.size(20.dp), look.soft)
