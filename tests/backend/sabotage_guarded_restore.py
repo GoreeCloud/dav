@@ -251,7 +251,7 @@ CASES = {
     "a sign-in from the future counts": (ADMIN_API, "if not 0 <= now - person.signed_in_at <= seconds:", "if now - person.signed_in_at > seconds:"),
     "an administrator can be taken out": (ADMIN_API, "        if parts[0] in self._administrators:", "        if False:"),
     "administrators without the app are accepted": (SERVER, '        if administrators and APP not in identity["apps"]:', "        if False:"),
-    "a phone gets the blame for going back": (MANAGE, "            nobody()\n            with", "            with"),
+    "a phone gets the blame for going back": (ADMIN_API, "        nobody()\n", ""),
     "a change on an old view of the table counts": (
         MANAGE, "        if policy.revision != revision:", "        if (revision := policy.revision) is None:"),
     "an owner can be shut out of the own place": (MANAGE, "        if person == owner:", "        if False:"),

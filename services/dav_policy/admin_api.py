@@ -59,7 +59,7 @@ class AdminApi(JsonApi):
         return path.startswith(PATH)
 
     def _answer(self, method, path, environ):
-        # This thread may have served somebody's phone before.
+        # This thread may have served somebody's phone before. What the administrator does is no device's doing.
         nobody()
         for name, pattern, methods in _ROUTES:
             if match := pattern.fullmatch(path):
