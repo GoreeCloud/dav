@@ -15,7 +15,7 @@
 
 Every request needs three things:
 
- - an access token from GoreeCloud Identity with the scope dav.admin, that
+ - an access token from GoreeCloud Identity with the scope dav.server.manage, that
    Identity confirms at this moment, given to the app dav-admin;
  - the person behind it is linked to an account in DAV;
  - the settings on the server name this account as an administrator. No
@@ -33,7 +33,7 @@ from .device_api import FRESH, JsonApi, People, Answer
 from .identity_tokens import IdentityVerifier
 from .management import Management, Refused
 
-SCOPE = "dav.admin"
+SCOPE = "dav.server.manage"
 APP = "dav-admin"
 PATH = "/.goreecloud/admin/"
 RECENT = 3600

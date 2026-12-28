@@ -81,7 +81,7 @@ class AdminApiTests(unittest.TestCase):
         return json.loads(text) if self.headers.get("Content-Type") == "application/json" else text
 
     def token(self, **changes):
-        return self.identity.token(**({"scope": "openid dav.admin", "iat": self.now - 10, "exp": self.now + 290, "auth_time": self.now - 60} | changes))
+        return self.identity.token(**({"scope": "openid dav.server.manage", "iat": self.now - 10, "exp": self.now + 290, "auth_time": self.now - 60} | changes))
 
     def basic(self, person):
         return "Basic " + b64encode(f"{person}:{self.words[person]}".encode()).decode()
