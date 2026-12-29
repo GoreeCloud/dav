@@ -98,6 +98,51 @@ class DeviceAccessTests(unittest.TestCase):
         _, body = self.send("PROPFIND", path, expected=207, who=who, HTTP_DEPTH="1", mime="application/xml")
         return {r.findtext("{DAV:}href") for r in ElementTree.fromstring(body)}
 
+    def test_shared_contract_retries_and_revocation_never_overwrite(self):
+        """A queued update cannot overwrite a newer edit or cross a revoked grant."""
+        path = HOME + "a.ics"
+        initial, _ = self.send("GET", path, expected=200, who=("ben", "phone"))
+        self.send("PUT", path, event("a", "Owner edit"), expected=204,
+                  HTTP_IF_MATCH=initial["ETag"])
+        current, body = self.send("GET", path, expected=200)
+        self.send("PUT", path, event("a", "Stale edit"), expected=412,
+                  who=("ben", "phone"), HTTP_IF_MATCH=initial["ETag"])
+        self.send("PUT", path, event("a", "Duplicate create"), expected=412,
+                  who=("ben", "phone"), HTTP_IF_NONE_MATCH="*")
+        self.withdraw("anna", "home", "ben", PERSON)
+        self.send("PUT", path, event("a", "Revoked edit"), expected=403,
+                  who=("ben", "phone"), HTTP_IF_MATCH=current["ETag"])
+        self.assertEqual(self.send("GET", path, expected=200), (current, body))
+
+    def test_shared_contract_same_uid_in_separate_accounts(self):
+        """UID and filename are not a global identity."""
+        path = "/cleo/home/a.ics"
+        self.send("PUT", path, event("a", "Independent record"), expected=201,
+                  who=("cleo", "phone"), HTTP_IF_NONE_MATCH="*")
+        self.send("GET", path, expected=403)
+        self.send("GET", HOME + "a.ics", expected=403, who=("cleo", "phone"))
+        self.assertIn("Independent record", self.send("GET", path, expected=200,
+                                                       who=("cleo", "phone"))[1])
+        self.assertIn("Dentist", self.body())
+
+    def test_shared_contract_preserves_vtodo_extensions(self):
+        path = HOME + "task.ics"
+        task = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Synthetic fixture//EN\r\n"
+                "BEGIN:VTODO\r\nUID:task-fixture\r\nDTSTAMP:20261215T000000Z\r\n"
+                "DTSTART:20270115T100000Z\r\nDUE:20270115T110000Z\r\n"
+                "RRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Fixture\r\n"
+                "X-GOREECLOUD-FIXTURE:opaque\r\nEND:VTODO\r\nEND:VCALENDAR\r\n")
+        self.send("PUT", path, task, expected=201, HTTP_IF_NONE_MATCH="*")
+        headers, body = self.send("GET", path, expected=200)
+        for line in ("RRULE:FREQ=WEEKLY;COUNT=3", "X-GOREECLOUD-FIXTURE:opaque"):
+            self.assertIn(line, body)
+        self.send("PUT", path, body.replace("SUMMARY:Fixture", "SUMMARY:Updated"),
+                  expected=204, HTTP_IF_MATCH=headers["ETag"])
+        _, updated = self.send("GET", path, expected=200)
+        self.assertIn("SUMMARY:Updated", updated)
+        self.assertIn("X-GOREECLOUD-FIXTURE:opaque", updated)
+        self.assertIn("RRULE:FREQ=WEEKLY;COUNT=3", updated)
+
     def test_each_device_can_do_what_it_was_granted(self):
         self.send("GET", HOME + "a.ics", expected=200, who=("anna", "watch"))
         self.send("GET", HOME + "a.ics", expected=200, who=("ben", "phone"))

@@ -22,4 +22,8 @@ None is connected in real use yet. All six must work, or have a written reason w
 | GoreeCloud Contacts | Will use DAV through its standard interface | Not started |
 
 ---
-Internal document revision: rev.8. Last edited: 2026-12-27T21:55:11Z.
+Internal document revision: rev.9. Last edited: 2026-12-29T00:54:57+00:00.
+
+## Shared contract qualification increment
+
+The device-access test suite now exercises same-UID resources in separate accounts, conditional retry/stale-write rejection followed by grant revocation, and recurring VTODO extension preservation across a read/edit/write. These are synthetic installed-backend tests, not evidence of production Mesh or consumer integration.
