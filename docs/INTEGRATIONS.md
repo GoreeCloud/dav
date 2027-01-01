@@ -21,5 +21,9 @@ None is connected in real use yet. All six must work, or have a written reason w
 | CalDAV and CardDAV apps | Any app that follows the standards | vdirsyncer 0.21.0 works in tests. No phone was tried |
 | GoreeCloud Contacts | Will use DAV through its standard interface | Not started |
 
+## Shared contract qualification increment
+
+The device-access test suite now exercises same-UID resources in separate accounts, conditional retry/stale-write rejection followed by grant revocation, and recurring VTODO extension preservation across a read/edit/write. These are synthetic installed-backend tests, not evidence of production Mesh or consumer integration.
+
 ---
-Internal document revision: rev.9. Last edited: 2027-01-02T00:00:00Z.
+Internal document revision: rev.11. Last edited: 2027-01-01T23:43:43Z.

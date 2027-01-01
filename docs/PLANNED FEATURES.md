@@ -19,4 +19,4 @@ None of this exists yet. The order can change.
 Existing Radicale servers stay in charge of real data until a move is tested and approved separately.
 
 ---
-Internal document revision: rev.17. Last edited: 2027-01-02T00:00:00Z.
+Internal document revision: rev.17. Last edited: 2027-01-01T23:43:43Z.

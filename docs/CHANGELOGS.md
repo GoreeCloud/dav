@@ -92,4 +92,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.24. Last edited: 2027-01-02T00:00:00Z.
+Internal document revision: rev.24. Last edited: 2027-01-01T23:43:43Z.
