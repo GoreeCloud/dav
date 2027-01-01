@@ -339,8 +339,11 @@ class AdminApiTests(unittest.TestCase):
         self.site.policies.set_grant("ben", "home", self.site.policies.current("ben", "home").revision, Grant("only-allowed", PERSON, FULL, YEAR))
         self.site.engine.create_collection("Old", "home", "VCALENDAR", "Old")
         self.site.policies.create("Old", "home")
+        # A guest who had no calendar, and left. Only the note about that says so.
+        self.site.people.link(self.identity.issuer, "person-8", "Guest")
+        self.site.people.unlink_actor("Guest")
         self.knock(username="cleo")
-        for account in ("ben", "cleo", "only-a-device", "only-allowed", "old"):
+        for account in ("ben", "cleo", "only-a-device", "only-allowed", "old", "guest"):
             self.assertEqual(self.let_in(account, expected=409), {"error": "account_in_use"}, account)
         for account in ("Dora", "", "a/b", "a~b", "-a", "a" * 33, "dora\n", 5, None, ["dora"]):
             self.assertEqual(self.let_in(account, expected=400), {"error": "invalid_request"}, account)
