@@ -4,8 +4,8 @@
 A calendar app only sees a calendar called "Family". With this, DAV Connect can
 say "Shared by Anna", and in a conflict whose change the other one was. It says
 only what concerns a place that the person and the device may read right now,
-and nothing about contents. The names are what the administrator calls people;
-DAV learns no names from GoreeCloud Identity.
+and nothing about contents. The names are what the administrator calls people.
+None of them comes from GoreeCloud Identity by itself.
 """
 from contextlib import closing
 
@@ -31,7 +31,8 @@ class Names:
         with closing(self._journal._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._journal._check_capacity(db, self._journal._stored_bytes(db), stored)
-            db.execute("INSERT OR REPLACE INTO person_names VALUES (?,?)", (person, stored))
+            # Not "INSERT OR REPLACE": that would count the old row for ever.
+            db.execute("INSERT INTO person_names VALUES (?,?) ON CONFLICT(person) DO UPDATE SET payload=excluded.payload", (person, stored))
 
     def forget(self, person):
         with closing(self._journal._connect()) as db, db:

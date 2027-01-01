@@ -12,7 +12,7 @@ A valid token says who is calling. Whether that person has an account in DAV
 is decided elsewhere. Only tokens of people are accepted, never of services.
 """
 from base64 import urlsafe_b64encode
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import http.client
 import json
@@ -53,12 +53,17 @@ class Denied(Exception):
 
 @dataclass(frozen=True)
 class Person:
-    """issuer and subject together identify a person; nothing else does."""
+    """issuer and subject together identify a person; nothing else does.
+
+    username is what Identity calls the person right now. People can change it
+    themselves, so it is for showing only.
+    """
 
     issuer: str
     subject: str
     client_id: str
     signed_in_at: int
+    username: str | None = None
 
 
 def _refuse(reason):
@@ -233,7 +238,8 @@ class IdentityVerifier:
             raise _refuse("introspection_mismatch")
         if scope not in str(live.get("scope", "")).split(" "):
             raise Denied("insufficient_scope", "scope")
-        return person
+        name = live.get("username")
+        return replace(person, username=name if type(name) is str else None)
 
     def _signed(self, token, kind="at+jwt"):
         if type(token) is not str or not 0 < len(token) <= MAX_TOKEN:

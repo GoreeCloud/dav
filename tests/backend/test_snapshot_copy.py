@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -216,6 +217,29 @@ class CopyTests(unittest.TestCase):
         self.send("GET", HOME, expected=401)
         self.assertEqual({d["person"]: d["active"] for d in self.admin("devices")}, {"anna": False, "ben": True})
         self.assertEqual(self.admin("remove-person", "anna"), {"withdrawn_devices": 0, "unlinked": False})
+
+    def test_somebody_waits_comes_in_goes_and_comes_back(self):
+        """The same with the tool, also from a copy of everything."""
+        issuer, site = "https://id.example/realms/family", self.site()
+        for number, name in ((7, "dora"), (8, "emil")):
+            self.assertTrue(site.people.knock(issuer, f"person-{number}", name, now=int(time.time())))
+        dora, emil = (w["id"] for w in sorted(self.admin("waiting"), key=lambda w: w["username"]))
+        self.admin("let-in", dora, "anna", "Dora", code=1)
+        self.assertIn("account_in_use", self.said)
+        self.assertEqual(self.admin("let-in", dora, "dora", "Dora"), {"person": "dora", "new": True})
+        self.assertEqual(self.admin("turn-away", emil), {"turned_away": True})
+        self.admin("turn-away", emil, code=1)
+        self.assertEqual(self.admin("waiting"), [])
+        self.admin("allow", "dora", "anna/home", "read")
+        self.assertEqual(self.admin("remove-person", "dora"), {"withdrawn_devices": 0, "unlinked": True})
+        self.assertTrue(all(g.revoked for g in site.policies.current("anna", "home").grants if g.actor == "dora"), "the access ends too")
+        self.admin("copy", str(self.copy))
+        self.lose_everything_but_the_key()
+        self.admin("restore-copy", str(self.copy))
+        self.site().people.knock(issuer, "person-7", "dora", now=int(time.time()))
+        found, = self.admin("waiting")
+        self.assertEqual(found["account"], "dora")
+        self.assertEqual(self.admin("let-in", found["id"], "dora", "Dora"), {"person": "dora", "new": False})
 
 
 if __name__ == "__main__":

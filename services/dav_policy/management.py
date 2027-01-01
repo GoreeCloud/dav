@@ -2,10 +2,10 @@
 """What DAV Admin can show and change. No HTTP and no sign-in in here; admin_api has both.
 
 It uses the same parts as the administrator's tool on the server, and gives
-less: it cannot make device passwords, link people, prepare a server or copy
-and restore the data. Contents of calendars stay out of every answer, with one
-exception: a preview of going back names the entries that would change,
-because nobody could decide without them.
+less: it cannot make device passwords, prepare a server, copy and restore the
+data, or link anyone who did not sign in and wait. Contents of calendars stay
+out of every answer, with one exception: a preview of going back names the
+entries that would change, because nobody could decide without them.
 """
 import re
 import secrets
@@ -23,6 +23,10 @@ MAX_HISTORY_DAYS = 31
 MAX_PLACES = 200
 _MAY = {"look": READ, "change": FULL}
 _COLOR = re.compile(r"#[0-9a-f]{6}")
+# It becomes part of addresses. Without capital letters no two look the same.
+_ACCOUNT = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+# What everybody who is new gets.
+_FIRST = (("calendar", "Home", "#3566b8"), ("contacts", "People", "#2f7d4f"))
 _KINDS = {"calendar": "VCALENDAR", "contacts": "VADDRESSBOOK"}
 
 
@@ -44,7 +48,7 @@ class Management:
         """The table of DAV Admin: every place, everybody who uses DAV, and who may do what."""
         places = [(owner, name) for owner, name in self._site.policies.collections()]
         looks = self._site.engine.describe(places)
-        return {"kept_days": self._site.history.days, "people": self._people(now, {owner for owner, _ in places}),
+        return {"kept_days": self._site.history.days, "people": self._people(now, {owner for owner, _ in places}), "waiting": self._site.people.waiting(now=now),
                 "places": [self._place(owner, name, looks[owner, name], now) for owner, name in places if (owner, name) in looks]}
 
     def person(self, person, *, now):
@@ -120,6 +124,56 @@ class Management:
             raise Refused(400, "invalid_request")
         self._site.names.call(person, name)
 
+    def let_in(self, waiting, account, name, *, reserved=frozenset(), now):
+        """Somebody who signed in and waits gets an account in DAV, with a calendar and an address book.
+
+        Nobody ever gets an account that belongs or belonged to somebody else:
+        everything in it would come along. reserved are names that stand for more
+        than an account.
+        """
+        found = next((w for w in self._site.people.waiting(now=now) if w["id"] == waiting), None)
+        if found is None:
+            raise Refused(404, "not_found")
+        back = found["account"]
+        if not _named(name) or type(account) is not str or account != back and not _ACCOUNT.fullmatch(account):
+            raise Refused(400, "invalid_request")
+        if account in reserved:
+            raise Refused(409, "administrator")
+        if back is not None and account != back:
+            raise Refused(409, "has_an_account")
+        if back is None and account in {a.lower() for a in self._accounts()}:
+            raise Refused(409, "account_in_use")
+        places = self._site.policies.collections()
+        new = not any(owner == account for owner, _ in places)
+        if new and len(places) + len(_FIRST) > MAX_PLACES:
+            raise Refused(409, "too_many_places")
+        try:
+            self._site.people.let_in(waiting, account)
+        except KeyError:
+            raise Refused(404, "not_found") from None
+        except ValueError:
+            # Somebody else was faster by a moment.
+            raise Refused(409, "account_in_use") from None
+        # If one of the next steps fails, the person is in with less, never with more.
+        self._site.names.call(account, name)
+        if new:
+            for kind, title, color in _FIRST:
+                self.add_place(account, kind, title, color, now=now)
+        return {"person": account, "new": new}
+
+    def turn_away(self, waiting):
+        try:
+            self._site.people.turn_away(waiting)
+        except KeyError:
+            raise Refused(404, "not_found") from None
+
+    def _accounts(self):
+        """Every account that means something already, also of people who are out of DAV."""
+        found = set(self._site.people.actors()) | self._site.people.former() | {k.actor for k in self._site.keys.list()}
+        for owner, name in self._site.policies.collections():
+            found |= {owner} | {g.actor for g in self._site.policies.current(owner, name).grants if not g.revoked}
+        return found
+
     def withdraw_device(self, person, key_id, *, now):
         if not any(k.key_id == key_id and k.actor == person for k in self._site.keys.list()):
             raise Refused(404, "not_found")
@@ -133,11 +187,14 @@ class Management:
         for key_id in devices:
             self._site.keys.revoke(key_id, now=now)
         self._site.people.unlink_actor(person)
-        # Whoever comes back later starts without access to the places of others.
+        self.withdraw_everywhere(person)
+        return {"withdrawn_devices": len(devices)}
+
+    def withdraw_everywhere(self, person):
+        """Whoever comes back later starts without access to the places of others."""
         for owner, name in self._site.policies.collections():
             if owner != person:
                 self._withdraw_all(owner, name, person)
-        return {"withdrawn_devices": len(devices)}
 
     def _withdraw_all(self, owner, name, person, tries=5):
         try:

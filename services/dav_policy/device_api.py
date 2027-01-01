@@ -24,7 +24,9 @@ An app learns here where people sign in (RFC 9728). Anyone may read it:
 Every request for /.goreecloud/devices needs a person's access token from GoreeCloud Identity with the
 scope dav.devices.manage, which Identity confirms each time. The person must
 have been linked to an account in DAV by an administrator. DAV never makes an
-account by itself.
+account by itself. Where somebody manages DAV with DAV Admin, it remembers that
+a person without an account signed in, so that an administrator can let them in.
+The person gets the same answer as before and can do nothing more.
 
 A new device password lasts longer than a sign-in, so making one also needs a
 sign-in within the last five minutes. Withdrawing does not, so that a lost
@@ -37,9 +39,11 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import re
+import sqlite3
 import time
 
 from .device_keys import FULL, READ, DeviceKeys, _NAME
+from .identifiers import validate_identifier
 from .identity_tokens import Denied, IdentityVerifier
 
 SCOPE = "dav.devices.manage"
@@ -52,6 +56,10 @@ FRESH = 300
 MAX_BODY = 4096
 MAX_DAYS = 366
 MAX_DEVICES = 20
+MAX_WAITING = 50
+MAX_USERNAME = 255
+WAITING = 30 * 86400
+HOUR = 3600
 _ACCESS = {"read": READ, "full": FULL}
 _ONE = re.compile(re.escape(PATH) + r"/([0-9a-f]{16})")
 _STATUS = {200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
@@ -84,12 +92,28 @@ class People:
                 raise ValueError("already linked")
             stored = self._journal.codec.seal(("identity-link", person), actor.encode("ascii"))
             self._journal._check_capacity(db, self._journal._stored_bytes(db), stored)
-            db.execute("INSERT INTO identity_links VALUES (?,?)", (person, stored))
+            self._put_in(db, person, stored)
+
+    @staticmethod
+    def _put_in(db, person, stored):
+        db.execute("INSERT INTO identity_links VALUES (?,?)", (person, stored))
+        for table in ("identity_waiting", "identity_former"):
+            db.execute(f"DELETE FROM {table} WHERE person=?", (person,))
+
+    def _take_out(self, db, person, stored):
+        """Whoever comes back gets the same account again, and nobody else gets it."""
+        former = self._journal.codec.seal(("identity-former", person), self._open(person, stored).encode("ascii"))
+        db.execute("DELETE FROM identity_links WHERE person=?", (person,))
+        db.execute("INSERT INTO identity_former VALUES (?,?) ON CONFLICT(person) DO UPDATE SET payload=excluded.payload", (person, former))
 
     def unlink(self, issuer, subject):
+        person = self._id(issuer, subject)
         with closing(self._journal._connect()) as db, db:
-            if not db.execute("DELETE FROM identity_links WHERE person=?", (self._id(issuer, subject),)).rowcount:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload FROM identity_links WHERE person=?", (person,)).fetchone()
+            if row is None:
                 raise KeyError("person not linked")
+            self._take_out(db, person, row[0])
 
     def unlink_actor(self, actor):
         """True when someone was linked to this account."""
@@ -97,9 +121,83 @@ class People:
             db.execute("BEGIN IMMEDIATE")
             for person, stored in db.execute("SELECT person,payload FROM identity_links").fetchall():
                 if self._open(person, stored) == actor:
-                    db.execute("DELETE FROM identity_links WHERE person=?", (person,))
+                    self._take_out(db, person, stored)
                     return True
         return False
+
+    # Somebody at the door
+
+    def knock(self, issuer, subject, username, *, now):
+        """Note that this person signed in without an account here. False when there is no room for more."""
+        person = self._id(issuer, subject)
+        if len(validate_identifier(username)) > MAX_USERNAME:
+            raise ValueError("invalid name")
+        with closing(self._journal._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM identity_links WHERE person=?", (person,)).fetchone():
+                return True
+            waits = {p: self._wait(p, stored) for p, stored in db.execute("SELECT person,payload FROM identity_waiting")}
+            for other in [p for p, wait in waits.items() if now - wait["last"] >= WAITING]:
+                db.execute("DELETE FROM identity_waiting WHERE person=?", (other,))
+                del waits[other]
+            known = waits.get(person)
+            if known is None and len(waits) >= MAX_WAITING:
+                return False
+            # An app that tries again and again does not write each time.
+            if known is not None and known["name"] == username and 0 <= now - known["last"] < HOUR:
+                return True
+            wait = {"first": now, "first_name": username} | (known or {}) | {"last": now, "name": username}
+            stored = self._journal.codec.seal(("identity-waiting", person), json.dumps(wait).encode("ascii"))
+            self._journal._check_capacity(db, self._journal._stored_bytes(db), stored)
+            db.execute("INSERT INTO identity_waiting VALUES (?,?) ON CONFLICT(person) DO UPDATE SET payload=excluded.payload", (person, stored))
+        return True
+
+    def waiting(self, *, now):
+        """Who knocked in the last thirty days, the first one first.
+
+        called_before is there when somebody changed the username while waiting,
+        and account when this very person used DAV before.
+        """
+        with closing(self._journal._connect()) as db:
+            waits = {p: self._wait(p, stored) for p, stored in db.execute("SELECT person,payload FROM identity_waiting")}
+            former = self._formers(db)
+        return [{"id": p, "username": w["name"], "called_before": None if w["first_name"] == w["name"] else w["first_name"],
+                 "since": w["first"], "last": w["last"], "account": former.get(p)}
+                for p, w in sorted(waits.items(), key=lambda one: (one[1]["first"], one[0])) if now - w["last"] < WAITING]
+
+    def let_in(self, person, actor):
+        """Link somebody who waits. All of it happens or nothing."""
+        if type(actor) is not str or not _NAME.fullmatch(actor):
+            raise ValueError("invalid name")
+        with closing(self._journal._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM identity_waiting WHERE person=?", (person,)).fetchone() is None:
+                raise KeyError("nobody waits")
+            if any(self._open(p, stored) == actor for p, stored in db.execute("SELECT person,payload FROM identity_links")):
+                raise ValueError("already linked")
+            if any(account == actor for other, account in self._formers(db).items() if other != person):
+                raise ValueError("account of somebody else")
+            stored = self._journal.codec.seal(("identity-link", person), actor.encode("ascii"))
+            self._journal._check_capacity(db, self._journal._stored_bytes(db), stored)
+            self._put_in(db, person, stored)
+
+    def turn_away(self, person):
+        """Not now. Whoever signs in again knocks again."""
+        with closing(self._journal._connect()) as db, db:
+            if not db.execute("DELETE FROM identity_waiting WHERE person=?", (person,)).rowcount:
+                raise KeyError("nobody waits")
+
+    def former(self):
+        """Accounts that somebody used before, and that wait for that person."""
+        with closing(self._journal._connect()) as db:
+            return set(self._formers(db).values())
+
+    def _formers(self, db):
+        return {p: self._journal.codec.open(("identity-former", p), stored).decode("ascii")
+                for p, stored in db.execute("SELECT person,payload FROM identity_former")}
+
+    def _wait(self, person, stored):
+        return json.loads(self._journal.codec.open(("identity-waiting", person), stored))
 
     def actors(self):
         """Every account that somebody at Identity is linked to."""
@@ -196,15 +294,16 @@ class DeviceApi(JsonApi):
     """WSGI application in front of the calendar server.
 
     Without a verifier nobody can sign in here, but a device still looks after
-    its own password. about is the public notice for apps, or None.
+    its own password. about is the public notice for apps, or None. With a
+    doorbell, whoever signs in without an account is noted for the administrator.
     """
 
-    def __init__(self, app, keys, people, verifier=None, *, about=None, whose=None, clock=lambda: int(time.time()), log=lambda word: None):
+    def __init__(self, app, keys, people, verifier=None, *, about=None, whose=None, doorbell=False, clock=lambda: int(time.time()), log=lambda word: None):
         if (not isinstance(keys, DeviceKeys) or not isinstance(people, People)
                 or verifier is not None and not isinstance(verifier, IdentityVerifier)):
             raise ValueError("invalid configuration")
         super().__init__(app, verifier, log)
-        self._keys, self._people, self._about, self._whose, self._clock = keys, people, about, whose, clock
+        self._keys, self._people, self._about, self._whose, self._doorbell, self._clock = keys, people, about, whose, doorbell, clock
 
     def _ours(self, path):
         return path.startswith("/.goreecloud/") or path == ABOUT
@@ -231,6 +330,8 @@ class DeviceApi(JsonApi):
         person = self._person(environ, SCOPE)
         actor = self._people.actor(person.issuer, person.subject)
         if actor is None:
+            if self._doorbell:
+                self._knock(person)
             raise Answer(403, "no_account")
         now = self._clock()
         own = [key for key in self._keys.list() if key.actor == actor]
@@ -252,6 +353,15 @@ class DeviceApi(JsonApi):
         key, password = self._keys.issue(actor=actor, device=name, actions=actions, now=now,
                                          expires_at=now + days * 86400)
         return 201, self._show(key, now) | {"user": actor, "password": password}
+
+    def _knock(self, person):
+        """Whether this works changes nothing about the answer."""
+        try:
+            noted = person.username is not None and self._people.knock(person.issuer, person.subject, person.username, now=self._clock())
+        except (ValueError, sqlite3.Error):
+            noted = False
+        if not noted:
+            self._log("somebody waits and could not be noted")
 
     def _own(self, method, environ):
         self._only(method, "GET", "DELETE")

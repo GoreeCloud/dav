@@ -96,6 +96,28 @@ class WhoseTests(base.DeviceAccessTests):
         self.send("PUT", HOME + "a.ics", event("a", "New"), expected=204)
         self.assertEqual(self.last(HOME + "a.ics", ANNA)["device"], "phone")
 
+    def test_a_data_folder_from_before_anybody_could_wait(self):
+        """It gets the new tables, and the version before still works with them."""
+        with closing(sqlite3.connect(self.journal.path)) as db, db:
+            for table in ("identity_waiting", "identity_former"):
+                db.execute(f"DROP TABLE {table}")
+                db.execute("DELETE FROM journal_totals WHERE name=?", (table,))
+        again = base.base.RecoveryJournal(self.journal.path, codec=self.journal.codec)
+        with closing(again._connect()) as db, db:
+            self.assertEqual(again._rows(db, "identity_waiting"), 0)
+            for event, rows in (("INSERT INTO identity_waiting VALUES ('a', 'xx')", 1), ("UPDATE identity_waiting SET payload='xxx'", 1), ("DELETE FROM identity_waiting", 0)):
+                db.execute(event)
+                self.assertEqual(again._rows(db, "identity_waiting"), rows)
+
+    def test_a_new_name_takes_the_place_of_the_old_one(self):
+        with closing(self.journal._connect()) as db:
+            before = self.journal._rows(db, "person_names"), self.journal._stored_bytes(db)
+        for name in ("Anna", "Anne", "Anja"):
+            self.names.call("zora", name)
+        with closing(self.journal._connect()) as db:
+            size = db.execute("SELECT length(payload) FROM person_names WHERE person='zora'").fetchone()[0]
+            self.assertEqual((self.journal._rows(db, "person_names"), self.journal._stored_bytes(db)), (before[0] + 1, before[1] + size))
+
     def test_names(self):
         for person, name in (("anna", ""), ("anna", " "), ("anna", "x" * 61), ("anna", "a\nb"), ("anna", "a\u202eb"), ("a/b", "Anna"), ("", "Anna"), ("anna", None)):
             with self.subTest((person, name)), self.assertRaises(ValueError):

@@ -2,6 +2,14 @@
 
 There is no release yet.
 
+## January 1, 2027
+
+- **An administrator can let somebody in over the network.** A person who has an account at GoreeCloud Identity signs in with DAV Connect. DAV refuses them as before, but remembers that they knocked. The administrator lets them in, with an empty calendar and address book of their own, or turns them away. The page of DAV Admin does not show this yet; the management interface and the tool on the server have it (`waiting`, `let-in`, `turn-away`).
+- **Nobody gets the account of somebody else this way.** People can change their username at Identity, so DAV never goes by it. Whoever comes back gets their own account again, and nobody else can have it. An account name that stands for an administrator can only be given on the server itself.
+- `dav-admin SETTINGS remove-person` also ends the person's access to the calendars of others, as DAV Admin already did.
+- Calling a person something new no longer counts the old name towards the storage limit.
+- Updating keeps what is there, and the version before still works with the updated data.
+
 ## December 27, 2026
 
 - **DAV Connect notices a change on the phone itself,** in case Android is slow to tell it. In a day of observation ten of eleven changes were on the server after one to two minutes, but one took an hour, because Android put it off. Something that cannot be sent yet is not tried again and again.
@@ -84,4 +92,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.23. Last edited: 2026-12-27T21:24:47Z.
+Internal document revision: rev.24. Last edited: 2027-01-02T00:00:00Z.

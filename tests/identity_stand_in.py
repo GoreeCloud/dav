@@ -48,6 +48,8 @@ def certificate(folder):
 class Identity:
     def __init__(self, folder, client):
         self.client, self.requests, self.proofs, self.revoked = client, [], set(), set()
+        # What Identity calls each person, as it says with every check.
+        self.usernames = {}
         # Further addresses, for tests that sign in.
         self.more = {}
         self.keys, self.down, self.change = [jwk(KEY, "one")], False, lambda path, answer: answer
@@ -113,7 +115,8 @@ class Identity:
             return None
         self.proofs.add(proof["jti"])
         claims = jwt.decode(form["token"], options={"verify_signature": False})
-        return {"active": False} if claims["jti"] in self.revoked else claims | {"active": True}
+        name = {"username": self.usernames[claims["sub"]]} if claims["sub"] in self.usernames else {}
+        return {"active": False} if claims["jti"] in self.revoked else claims | {"active": True} | name
 
     def token(self, key=KEY, headers=None, **changes):
         claims = {"iss": self.issuer, "sub": "person-1", "aud": "dav-api", "jti": "t1", "iat": NOW - 10, "exp": NOW + 290,
