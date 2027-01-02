@@ -44,3 +44,16 @@ diff -ru a/radicale/web/__init__.py b/radicale/web/__init__.py
  
  
  def load(configuration: "config.Configuration") -> "BaseWeb":
+
+diff -ru a/radicale/app/put.py b/radicale/app/put.py
+--- a/radicale/app/put.py
++++ b/radicale/app/put.py
+@@ -313,7 +313,7 @@
+             if prepared_exc_info:
+                 # Use OverflowError as flag for max_resource_size
+                 if prepared_exc_info[0] == OverflowError:
+-                    return httputils.PRECONDITION_FAILED
++                    return httputils.REQUEST_ENTITY_TOO_LARGE
+                 else:
+                     logger.warning(
+                         "Bad PUT request on %r (prepare): %s", path, prepared_exc_info[1],

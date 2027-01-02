@@ -5,14 +5,14 @@ DAV Server stores calendars, contacts and tasks with [Radicale](https://github.c
 | File | Purpose |
 | --- | --- |
 | [upstream.txt](upstream.txt) | The exact version and commit |
-| [backend-only.patch](backend-only.patch) | Our whole change to it: no web client, and none by default |
+| [backend-only.patch](backend-only.patch) | Our whole change to it: no web client, none by default, and HTTP 413 for the engine's resource-size overflow (not a failed precondition) |
 | [prepare.sh](prepare.sh) | Builds the wheel from an upstream checkout, without network access |
 
 ```bash
 imports/radicale/prepare.sh <radicale-checkout> <new-output-folder> <python-with-setuptools-and-wheel>
 ```
 
-With setuptools 84.2.1 and wheel 0.48.0, version 3.9.4 gives `radicale-3.9.4-py3-none-any.whl` with SHA-256 `0ee2172774810864f6f2e315921f039f0b7319c063e9a96991415f69d7bf494c`. Two separate builds were identical.
+With setuptools 84.2.1 and wheel 0.48.0, version 3.9.4 gives `radicale-3.9.4-py3-none-any.whl` with SHA-256 `3debf6827c12aa06fdcb2de6380d6a181dd49c1780d9073f0220768cd118ef0b`. Two separate builds were identical.
 
 ## Moving to a newer version
 

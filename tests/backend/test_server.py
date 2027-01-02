@@ -188,7 +188,8 @@ class ServerTests(unittest.TestCase):
 
     def test_bounds(self):
         self.start()
-        self.send("PUT", HOME + "big.ics", EVENT.format("big", "x" * 1_100_000), expected=412)
+        self.send("PUT", HOME + "big.ics", EVENT.format("big", "x" * 1_100_000), expected=413)
+        self.send("GET", HOME + "big.ics", expected=404)
         self.send("PROPFIND", HOME, expected=431, X_Long="x" * 40_000)
         # The server may answer before everything was sent.
         s = socket.create_connection(("127.0.0.1", self.port))
@@ -196,6 +197,39 @@ class ServerTests(unittest.TestCase):
         s.sendall(b"PUT /anna/home/x.ics HTTP/1.1\r\nHost: x\r\nContent-Length: 5000000\r\n\r\n")
         self.assertIn(b" 413 ", s.recv(100))
         self.send("GET", HOME, expected=200)
+
+    def test_oversized_contact_is_not_a_conflict(self):
+        self.admin("add", "contacts", "anna/people", "People")
+        self.admin("allow", "anna", "anna/people", "full")
+        self.start()
+        path = "/anna/people/test.vcf"
+        missing = "/anna/people/large.vcf"
+
+        def card(uid, size):
+            photo = b64encode(b"x" * size).decode("ascii")
+            return ("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + uid +
+                    "\r\nFN:Synthetic Contact\r\nN:Contact;Synthetic;;;\r\nPHOTO;ENCODING=b;TYPE=JPEG:" +
+                    photo + "\r\nEND:VCARD\r\n")
+
+        small = card("test", 96 * 1024)
+        large = card("test", 1024 * 1024)
+        self.send("PUT", path, small, expected=201, Content_Type="text/vcard", If_None_Match="*")
+        original = self.send("GET", path, expected=200)
+        etag = self.headers["ETag"]
+        self.send("PUT", missing, card("large", 1024 * 1024), expected=413,
+                  Content_Type="text/vcard", If_None_Match="*")
+        self.send("GET", missing, expected=404)
+        self.send("PUT", path, large, expected=413, Content_Type="text/vcard", If_Match=etag)
+        self.assertEqual(self.send("GET", path, expected=200), original)
+        self.assertEqual(self.headers["ETag"], etag)
+        # Real failed preconditions are still conflicts, even with large input.
+        self.send("PUT", path, large, expected=412, Content_Type="text/vcard", If_None_Match="*")
+        self.send("PUT", path, large, expected=412, Content_Type="text/vcard", If_Match='"stale"')
+        self.admin("allow", "anna", "anna/people", "read")
+        self.send("PUT", path, large, expected=403, Content_Type="text/vcard", If_Match=etag)
+        self.send("PUT", path, large, expected=401, Content_Type="text/vcard", If_Match=etag, password="wrong")
+        self.assertEqual([(c["item"], c["what"]) for c in self.admin("changes", "anna/people")],
+                         [("test.vcf", "new")])
 
     def test_confusing_requests_are_refused(self):
         """Two servers must never disagree about where a request ends."""
