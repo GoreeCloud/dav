@@ -188,7 +188,7 @@ class ServerTests(unittest.TestCase):
 
     def test_bounds(self):
         self.start()
-        self.send("PUT", HOME + "big.ics", EVENT.format("big", "x" * 1_100_000), expected=413)
+        self.send("PUT", HOME + "big.ics", EVENT.format("big", "x" * 1_100_000), expected=412)
         self.send("PROPFIND", HOME, expected=431, X_Long="x" * 40_000)
         # The server may answer before everything was sent.
         s = socket.create_connection(("127.0.0.1", self.port))

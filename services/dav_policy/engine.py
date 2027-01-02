@@ -17,7 +17,6 @@ This uses internals of Radicale 3.9.4 and needs its tests run again for every
 other version. It needs Linux and a file system with hard links and exchange.
 """
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
 import fcntl
 from functools import wraps
 from http import client
@@ -44,24 +43,6 @@ _PREFIX = ".Radicale.tmp-restore-"
 _AT_FDCWD = -100
 # Where the engine and calendar apps keep the color.
 _COLOR = {"VCALENDAR": "ICAL:calendar-color", "VADDRESSBOOK": "INF:addressbook-color"}
-_TOO_LARGE = ContextVar("dav_too_large", default=False)
-
-
-class _Limit(int):
-    """The largest item, which also remembers that an item of this request was larger.
-
-    The engine answers a larger item like one that somebody else changed. Apps
-    then ask the person about two versions, or try again for ever. The engine
-    compares "size > limit", and for that Python asks the limit first.
-    """
-
-    def __lt__(self, size):
-        larger = int(self) < size
-        if larger:
-            _TOO_LARGE.set(True)
-        return larger
-
-    __hash__ = int.__hash__
 
 
 def _only_when_kept(change):
@@ -77,19 +58,12 @@ def _only_when_kept(change):
 
 
 class DavEngine(Application):
+    do_PUT = _only_when_kept(Application.do_PUT)
+
     def __init__(self, configuration):
         super().__init__(configuration)
-        self._max_resource_size = _Limit(self._max_resource_size)
         if isinstance(self._rights, PolicyRights):
             self._sharing = SharedWithMe(self._rights, self._rights.collections)
-
-    @_only_when_kept
-    def do_PUT(self, environ, base_prefix, path, user, user_groups, request_info):
-        _TOO_LARGE.set(False)
-        answer = super().do_PUT(environ, base_prefix, path, user, user_groups, request_info)
-        if answer is httputils.PRECONDITION_FAILED and _TOO_LARGE.get():
-            return httputils.REQUEST_ENTITY_TOO_LARGE
-        return answer
 
     def do_PROPFIND(self, environ, base_prefix, path, user, user_groups, request_info):
         # Somebody who only has calendars of others has no folder yet, and an app would find nothing.

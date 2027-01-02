@@ -223,8 +223,6 @@ CASES = {
 """, ""),
     "a restore leaves no trace of what it replaces": (ENGINE, 'if history := getattr(self._storage, "kept_versions", None):', "if history := None:"),
     "a full history ends as a server error": (ENGINE, "        except NotKept as problem:", "        except ZeroDivisionError as problem:"),
-    "too large looks like changed by somebody else": (ENGINE, "        if answer is httputils.PRECONDITION_FAILED and _TOO_LARGE.get():", "        if False:"),
-    "a conflict after a too large item looks too large": (ENGINE, "        _TOO_LARGE.set(False)\n", ""),
     "going back needs no code": (BACK, "        if code != right:", "        if False:"),
     "looking at a preview writes": (BACK, "        right = sha256(repr(preview)", "        prepare()\n        right = sha256(repr(preview)"),
     "a restore that did not end is overlooked": (

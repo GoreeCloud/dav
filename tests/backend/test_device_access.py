@@ -24,7 +24,6 @@ spec.loader.exec_module(base)
 
 from services.dav_policy.access import configuration  # noqa: E402 (path set by base)
 from services.dav_policy.collection_restore import apply_collection, preview_collection_restore  # noqa: E402
-from services.dav_policy.recovery import MAX_PAYLOAD  # noqa: E402
 from services.dav_policy.device_keys import FULL, READ, DeviceKeys  # noqa: E402
 from services.dav_policy.kept_versions import KeptVersions  # noqa: E402
 from services.dav_policy.privacy import PERSON  # noqa: E402
@@ -47,8 +46,7 @@ class DeviceAccessTests(unittest.TestCase):
         self.time = 1000
         settings = configuration(self.root / "store", self.keys, self.gate,
                                  KeptVersions(self.journal, days=365, clock=lambda: self.time), clock=lambda: self.time)
-        # The same limit for one item as in the server.
-        settings.update({"auth": {"delay": "0"}, "server": {"max_resource_size": str(MAX_PAYLOAD)}}, "test")
+        settings.update({"auth": {"delay": "0"}}, "test")
         self.engine = base.DavEngine(settings)
         self.app = base.WriteFence(self.engine, self.journal)
         self.addCleanup(self.app.close)
@@ -115,18 +113,6 @@ class DeviceAccessTests(unittest.TestCase):
         self.send("PUT", path, event("a", "Revoked edit"), expected=403,
                   who=("ben", "phone"), HTTP_IF_MATCH=current["ETag"])
         self.assertEqual(self.send("GET", path, expected=200), (current, body))
-
-    def test_too_large_is_not_taken_for_changed_by_somebody_else(self):
-        """An app asks about two versions after 412. With 413 it knows that trying again is of no use."""
-        big = event("a", "x" * 1_100_000)
-        before, body = self.send("GET", HOME + "a.ics", expected=200)
-        self.send("PUT", HOME + "new.ics", event("new", "x" * 1_100_000), expected=413, HTTP_IF_NONE_MATCH="*")
-        self.send("GET", HOME + "new.ics", expected=404)
-        self.send("PUT", HOME + "a.ics", big, expected=413, HTTP_IF_MATCH=before["ETag"])
-        self.assertEqual(self.send("GET", HOME + "a.ics", expected=200), (before, body))
-        # Right after it in the same thread, a real conflict is one again.
-        self.send("PUT", HOME + "a.ics", event("a", "Stale"), expected=412, HTTP_IF_MATCH='"other"')
-        self.send("PUT", HOME + "a.ics", event("a", "x" * 900_000), expected=204, HTTP_IF_MATCH=before["ETag"])
 
     def test_shared_contract_same_uid_in_separate_accounts(self):
         """UID and filename are not a global identity."""

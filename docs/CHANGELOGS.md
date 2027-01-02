@@ -9,7 +9,6 @@ There is no release yet.
 - **An administrator can let somebody in over the network.** A person who has an account at GoreeCloud Identity signs in with DAV Connect. DAV refuses them as before, but remembers that they knocked. The administrator lets them in, with an empty calendar and address book of their own, or turns them away. The tool on the server can do the same (`waiting`, `let-in`, `turn-away`).
 - **Nobody gets the account of somebody else this way.** People can change their username at Identity, so DAV never goes by it. Whoever comes back gets their own account again, and nobody else can have it. An account name that stands for an administrator can only be given on the server itself.
 - `dav-admin SETTINGS remove-person` also ends the person's access to the calendars of others, as DAV Admin already did.
-- **A contact or event that is too large is refused as too large.** One item can have 1 MiB. Before, the server answered as if somebody else had changed it, so an app asked to try again, or DAV Connect asked which of two versions is right ([33](https://github.com/GoreeCloud/dav/issues/33)).
 - Calling a person something new no longer counts the old name towards the storage limit.
 - Updating keeps what is there, and the version before still works with the updated data.
 
