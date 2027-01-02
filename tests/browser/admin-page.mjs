@@ -114,6 +114,41 @@ try {
   await page.getByText("No device yet. It appears here").waitFor();
   ok(true, "a device can be withdrawn");
 
+  // Letting somebody in.
+  ok(await page.getByText("2 people would like to use DAV").isVisible(), "it says that somebody waits");
+  const long = page.getByRole("button", {name: /^gr grandmother|^grandmother/});
+  ok((await long.boundingBox()).height < 70, "a long name stays on one line");
+  await page.getByRole("button", {name: "Let someone in"}).click();
+  await picture(page, "door-list");
+  await page.getByRole("dialog").getByRole("button", {name: /dora/}).click();
+  const door = page.getByRole("dialog", {name: "Let dora in?"});
+  ok(await door.getByRole("textbox", {name: "Name", exact: true}).inputValue() === "Dora" && await door.getByRole("textbox", {name: "Name in addresses"}).inputValue() === "dora", "both names are proposed");
+  await door.getByRole("textbox", {name: "Name in addresses"}).fill("Ben & co");
+  await door.getByRole("button", {name: "Let in"}).click();
+  ok(await door.getByRole("textbox", {name: "Name in addresses"}).getAttribute("aria-invalid") === "true", "a name that cannot be an address is marked");
+  await door.getByRole("textbox", {name: "Name in addresses"}).fill("ben");
+  await door.getByRole("button", {name: "Let in"}).click();
+  await door.getByText("That name belongs to somebody already.").waitFor();
+  await picture(page, "door-taken");
+  ok(await page.evaluate(() => { const at = document.querySelector(".toast").getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2).closest(".toast") !== null; }), "nobody gets the account of Ben, and the message lies on top");
+  await door.getByRole("textbox", {name: "Name in addresses"}).fill("dora");
+  await picture(page, "door-one");
+  ok(await door.getByRole("textbox", {name: "Name in addresses"}).getAttribute("aria-invalid") === null, "the mark goes away with the next letter");
+  await door.getByRole("button", {name: "Let in"}).click();
+  await page.getByRole("heading", {name: "Dora", exact: true}).waitFor();
+  ok(await page.getByText("Owns Home and People.").count() === 1, "somebody is let in, with a calendar and an address book");
+  await page.getByRole("button", {name: "Let someone in"}).click();
+  await page.getByRole("dialog", {name: /^Let grandmother/}).getByRole("button", {name: "Not now"}).click();
+  ok(await long.count() === 1, "not now leaves somebody waiting");
+  await long.click();
+  await page.getByRole("dialog").getByRole("button", {name: "Turn away"}).click();
+  await long.waitFor({state: "detached"});
+  await page.getByRole("button", {name: "Let someone in"}).click();
+  await page.getByText("Nobody is waiting right now.").waitFor();
+  ok(true, "turning somebody away, and nobody is left");
+  await picture(page, "door-nobody");
+  await page.getByRole("dialog").getByRole("button", {name: "Close"}).click();
+
   // Look, and what the person chose stays.
   await page.getByRole("link", {name: "Settings"}).first().click();
   await page.getByRole("button", {name: "Dark"}).click();
@@ -159,6 +194,9 @@ try {
     ok(small.length === 0, "nothing is too small to tap: " + where + " " + small);
     await picture(phone.page, "phone-" + where.replaceAll(/[^a-z]+/g, "-"));
   }
+  await phone.page.goto(home + "#/people");
+  await phone.page.getByRole("button", {name: "Let someone in"}).click();
+  ok(await phone.page.getByRole("dialog").evaluate(one => { const at = one.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight; }), "the window for letting in fits the phone");
   await phone.context.close();
 
   // Signing out ends it everywhere in this browser.

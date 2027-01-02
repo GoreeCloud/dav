@@ -4,7 +4,9 @@ There is no release yet.
 
 ## January 1, 2027
 
-- **An administrator can let somebody in over the network.** A person who has an account at GoreeCloud Identity signs in with DAV Connect. DAV refuses them as before, but remembers that they knocked. The administrator lets them in, with an empty calendar and address book of their own, or turns them away. The page of DAV Admin does not show this yet; the management interface and the tool on the server have it (`waiting`, `let-in`, `turn-away`).
+- **DAV Admin lets somebody in.** People who wait stand on top of the list under People. "Let someone in" shows who waits, and how somebody gets that far when nobody does. The administrator sets the name that the family sees, lets the person in, or turns them away.
+- When something goes wrong while a window of DAV Admin is open, the message lies on top of it. Before, it was dimmed behind the window.
+- **An administrator can let somebody in over the network.** A person who has an account at GoreeCloud Identity signs in with DAV Connect. DAV refuses them as before, but remembers that they knocked. The administrator lets them in, with an empty calendar and address book of their own, or turns them away. The tool on the server can do the same (`waiting`, `let-in`, `turn-away`).
 - **Nobody gets the account of somebody else this way.** People can change their username at Identity, so DAV never goes by it. Whoever comes back gets their own account again, and nobody else can have it. An account name that stands for an administrator can only be given on the server itself.
 - `dav-admin SETTINGS remove-person` also ends the person's access to the calendars of others, as DAV Admin already did.
 - Calling a person something new no longer counts the old name towards the storage limit.
@@ -92,4 +94,4 @@ There is no release yet.
 - First tools for encrypted history, conflict records, mass-deletion protection, family permissions, export and diagnostics.
 
 ---
-Internal document revision: rev.24. Last edited: 2027-01-01T23:43:43Z.
+Internal document revision: rev.25. Last edited: 2027-01-02T00:14:00Z.

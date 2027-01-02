@@ -105,7 +105,8 @@ async function ask(method, path, body) {
 const SAID = {
   away: "Your server cannot be reached. Nothing was changed.", changed_meanwhile: "Somebody changed this at the same moment. This is how it is now.",
   look_again: "Something changed in the meantime. Please look again.", not_found: "That is not there any more.", temporarily_unavailable: "GoreeCloud Identity does not answer right now. Please try again in a moment.",
-  busy: "DAV is busy with another step. Please try again in a moment.", too_many_places: "There are already as many calendars as DAV can keep.", administrator: "Whoever runs this server cannot be taken out here.",
+  busy: "DAV is busy with another step. Please try again in a moment.", too_many_places: "There are already as many calendars as DAV can keep.", administrator: "Whoever runs this server is not changed here.",
+  account_in_use: "That name belongs to somebody already. Please choose another one.",
 };
 /** Shows what went wrong. Returns true when the person has to sign in first. */
 function trouble(problem) {
@@ -113,7 +114,8 @@ function trouble(problem) {
   if (problem.word === "signed_out" || problem.word === "invalid_token") { location.replace("sign-in?why=ended"); return true; }
   if (problem.word === "not_an_administrator") { send("sign-out"); return true; }
   if (problem.word === "insufficient_user_authentication") { signAgain(); return true; }
-  say(SAID[problem.word] ?? "That did not work. Nothing was changed.");
+  // Behind an open window nobody would see it.
+  say(SAID[problem.word] ?? "That did not work. Nothing was changed.", null, [...document.querySelectorAll("dialog[open]")].at(-1));
   return false;
 }
 /** Runs one change, then shows how things are now. */
@@ -124,7 +126,7 @@ async function change(step, done) {
     if (done) say(done);
     return result ?? true;
   } catch (problem) {
-    if (!trouble(problem) && problem.status === 409) await refresh().catch(() => {});
+    if (!trouble(problem) && [404, 409].includes(problem.status)) await refresh().catch(() => {});
     return null;
   }
 }
@@ -149,11 +151,11 @@ function send(where, fields = {}) {
 // ---- Messages and dialogs
 
 let saying = 0;
-function say(text, action) {
+function say(text, action, where = document.body) {
   document.querySelector(".toast")?.remove();
   clearTimeout(saying);
   const box = h("div", {cls: "toast", role: "status"}, h("span", null, text), action && h("button", {onclick: () => { box.remove(); action[1](); }}, action[0]));
-  document.body.append(box);
+  where.append(box);
   // One with a button stays until it is used, because time runs out differently for everybody.
   if (action) box.append(h("button", {onclick: () => box.remove()}, "Close"));
   else saying = setTimeout(() => box.remove(), 7000);
@@ -184,15 +186,17 @@ function signAgain() {
 function frame(here, inside) {
   const items = () => NAV.map(([sign, name, where]) => h("a", {cls: "bt", href: "#/" + where, "aria-current": where === here ? "page" : null}, icon(sign), name));
   const soon = data.people.filter(one => one.next_end && one.next_end - now() < WEEKS * DAY).length;
-  const box = document.getElementById("app");
+  const box = document.getElementById("app"), wait = data.waiting.length;
   const at = [scrollY, document.activeElement?.dataset?.at];
   box.replaceChildren(
     h("div", {cls: "side"}, h("div", {cls: "brand"}, mark(44), "DAV Admin"), h("nav", {"aria-label": "Places"}, items()),
-      h("div", {cls: soon ? "well look" : "well"}, h("b", null, soon ? "Something ends soon" : "All is well"), soon ? `${many(soon, "person has", "people have")} a device that ends within two weeks` : `${many(users().length, "person uses", "people use")} DAV`)),
+      wait ? h("div", {cls: "well look"}, h("b", null, "Somebody waits"), `${waiters(data.waiting)} would like to use DAV`)
+        : h("div", {cls: soon ? "well look" : "well"}, h("b", null, soon ? "Something ends soon" : "All is well"), soon ? `${many(soon, "person has", "people have")} a device that ends within two weeks` : `${many(users().length, "person uses", "people use")} DAV`)),
     h("main", {id: "main", tabindex: "-1"}, inside), h("nav", {cls: "bar", "aria-label": "Places"}, items()));
   document.title = `${NAV.find(one => one[2] === here)[1]} – DAV Admin`;
   if (at[1]) { box.querySelector(`[data-at="${CSS.escape(at[1])}"]`)?.focus({preventScroll: true}); scrollTo(0, at[0]); }
 }
+const waiters = waits => waits.length === 1 ? waits[0].username : many(waits.length, "person", "people");
 const goTo = where => { location.hash = where; };
 const backTo = (where, name) => h("a", {cls: "back bt", href: where, "aria-label": name}, icon("left", 26));
 const row = (sign, name, detail, end, props) => h(props?.onclick || props?.href ? (props.href ? "a" : "button") : "div", {...props, cls: "r" + (props?.href ? " bt" : "")}, sign,
@@ -322,8 +326,8 @@ const about = one => one.uses_dav ? one.devices ? many(one.devices, "device") + 
 async function people(id) {
   const chosen = data.people.find(one => one.id === id), shown = chosen ?? data.people[0];
   const box = h("div", {cls: chosen ? "one" : "one gone"}, h("p", {cls: "wait"}, "One moment"));
-  frame("people", [h("div", {cls: chosen ? "head broad" : "head"}, h("h1", null, "People")), chosen && h("div", {cls: "narrow"}, backTo("#/people", "Back to people")),
-    h("div", {cls: "two"}, h("div", {cls: chosen ? "list gone" : "list"}, data.people.map(one => h("a", {cls: "pick bt", href: "#/people/" + encodeURIComponent(one.id), "aria-current": one === shown && !(narrow.matches && !chosen) ? "true" : null}, face(one.id, "z40"),
+  frame("people", [h("div", {cls: chosen ? "head broad" : "head"}, h("h1", null, "People"), h("button", {cls: "m", onclick: atTheDoor, "aria-label": "Let someone in"}, icon("plus"), h("span", null, "Let someone in"))), chosen && h("div", {cls: "narrow"}, backTo("#/people", "Back to people")),
+    h("div", {cls: "two"}, h("div", {cls: chosen ? "list gone" : "list"}, data.waiting.map(one => h("button", {cls: "pick knock", onclick: () => letIn(one)}, letters(one.username), h("span", null, h("span", {cls: "n"}, one.username), h("span", {cls: "d"}, "Waits for your yes")))), data.people.map(one => h("a", {cls: "pick bt", href: "#/people/" + encodeURIComponent(one.id), "aria-current": one === shown && !(narrow.matches && !chosen) ? "true" : null}, face(one.id, "z40"),
       h("span", null, h("span", {cls: "n"}, called(one.id)), h("span", {cls: "d"}, about(one))))), h("p", {cls: "s hint"}, "Accounts are made in GoreeCloud Identity. Here you decide who may use DAV.")), box)]);
   if (!shown) return;
   let found;
@@ -339,6 +343,35 @@ async function people(id) {
     }) : h("p", {cls: "s sum"}, "No device yet. It appears here after signing in with DAV Connect."),
     h("h2", {cls: "part"}, `What ${you ? "you" : shown.name} may see`), h("p", {cls: "sum"}, parts.length ? parts : "Nothing yet. ", h("a", {href: "#/sharing"}, "Change this")),
     you || !shown.uses_dav ? "" : h("div", {cls: "out"}, h("button", {cls: "q edge", onclick: () => takeOut(shown)}, icon("bin"), `Take ${shown.name} out of DAV`), h("p", {cls: "s"}, "All devices stop at once. Calendars stay until you decide."))].flat());
+}
+const letters = name => h("span", {cls: "f z40", "aria-hidden": "true"}, [...name].slice(0, 2).join(""));
+const knocked = one => `Signed in ${ago(one.last)}, ${clock(one.last)}${one.called_before ? `. Was called “${one.called_before}” at first` : one.account ? ". Was here before" : ""}`;
+function atTheDoor() {
+  if (data.waiting.length === 1) return letIn(data.waiting[0]);
+  if (data.waiting.length) {
+    const box = dialog("Let someone in", h("div", null, h("p", {cls: "s"}, "They signed in with their account from your GoreeCloud Identity and wait for your yes."),
+      h("div", {cls: "more"}, data.waiting.map(one => row(letters(one.username), one.username, knocked(one), h("span", {cls: "go"}, icon("right")), {onclick: () => { box.close(); letIn(one); }})))), [["Close", null]]);
+    return;
+  }
+  dialog("Let someone in", h("div", null, h("p", {cls: "s"}, "Nobody is waiting right now. This is how someone gets in:"),
+    h("ol", {cls: "steps"}, h("li", null, "You make an account for them in GoreeCloud Identity."), h("li", null, "They open DAV Connect on their phone and sign in with it."), h("li", null, "They appear here, and you let them in."))), [["Close", null, "m"]]);
+}
+function letIn(one) {
+  // The name for addresses is only a proposal. The server decides what may be used.
+  const back = one.account !== null, called = one.username.replace(/@.*$/, "") || one.username, neat = one.username.normalize("NFD").toLowerCase().replace(/@.*$/, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
+  const name = h("input", {type: "text", value: ([...called][0].toUpperCase() + [...called].slice(1).join("")).slice(0, 60), maxlength: "60", autocomplete: "off", "aria-describedby": "d-name"});
+  const account = h("input", {type: "text", value: neat, maxlength: "32", autocomplete: "off", autocapitalize: "none", spellcheck: "false", "aria-describedby": "d-account", oninput: event => event.target.removeAttribute("aria-invalid"), pattern: "[a-z0-9][a-z0-9_\\-]*"});
+  dialog(back ? `Let ${one.username} in again?` : `Let ${one.username} in?`, h("div", null, h("div", {cls: "knocker"}, letters(one.username), h("span", {cls: "s"}, knocked(one))),
+    h("label", null, "Name", name), h("p", {cls: "s small", id: "d-name"}, "The family sees it next to shared calendars."),
+    back ? h("p", {cls: "s note"}, `Gets the earlier calendars back. What others shared has ended, and you can share it again.`)
+      : [h("label", null, "Name in addresses", account), h("p", {cls: "s small", id: "d-account"}, "Small letters, digits and hyphens."), h("p", {cls: "s note"}, "Gets an empty calendar and an empty address book, and sees nothing of the others until you share it.")]),
+    [["Turn away", async () => await change(() => ask("DELETE", "waiting/" + one.id), `${one.username} does not wait any more. Signing in again asks you again`) !== null, "q first"], ["Not now", null], ["Let in", async box => {
+      if (empty(box)) return false;
+      if (!account.validity.valid || !back && !account.value) { account.focus(); account.setAttribute("aria-invalid", "true"); return false; }
+      const made = await change(() => ask("POST", "waiting/" + one.id, {account: back ? one.account : account.value, name: name.value.trim()}), `${name.value.trim()} is in. The phone can sign in now`);
+      if (made) goTo("#/people/" + encodeURIComponent(made.person));
+      return made !== null;
+    }, "m"]]);
 }
 function rename(one) {
   const field = h("input", {type: "text", value: one.name, maxlength: "60", autocomplete: "off"});

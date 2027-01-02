@@ -82,7 +82,11 @@ def main(folder):
     family = Family()
     family.setUp()
     try:
-        fill(family.app._app._management._site, family.now)
+        site = family.app._app._management._site
+        fill(site, family.now)
+        # These two signed in at Identity and have no account in DAV.
+        for number, name in ((20, "dora"), (21, "grandmother.with.a.long.name@example.org")):
+            site.people.knock(family.identity.issuer, f"person-{number}", name, now=family.now - 600)
 
         def sign_in_page(form):
             code = f"code-{form['state'][:12]}"
