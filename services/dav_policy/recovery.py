@@ -29,7 +29,8 @@ MAX_REVISIONS = 200_000
 MAX_ATTEMPTS = 200_000
 MAX_STORED_BYTES = 1024 * 1024 * 1024
 _COUNTED = ("revisions", "conflict_receipts", "conflict_decisions", "family_policies",
-            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links", "kept_versions", "person_names")
+            "observation_receipts", "restore_attempts", "restore_progress", "device_keys", "identity_links", "kept_versions", "person_names",
+            "identity_waiting", "identity_former")
 
 @dataclass(frozen=True)
 class Revision:
@@ -117,6 +118,9 @@ class RecoveryJournal:
             db.execute("""CREATE TABLE IF NOT EXISTS person_names (
               person TEXT PRIMARY KEY, payload BLOB NOT NULL
             ) WITHOUT ROWID""")
+            # Who signed in without an account here, and who used which account before.
+            for table in ("identity_waiting", "identity_former"):
+                db.execute(f"CREATE TABLE IF NOT EXISTS {table} (person TEXT PRIMARY KEY, payload BLOB NOT NULL) WITHOUT ROWID")
             # The payload is empty for a new item, and when revisions has it.
             db.execute("""CREATE TABLE IF NOT EXISTS kept_versions (
               number INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -12,6 +12,8 @@
     PATCH  /.goreecloud/admin/people/<person>              {"name"}
     DELETE /.goreecloud/admin/people/<person>
     DELETE /.goreecloud/admin/people/<person>/devices/<id>
+    POST   /.goreecloud/admin/waiting/<id>                 {"account", "name"}: let somebody in who signed in and waits
+    DELETE /.goreecloud/admin/waiting/<id>                 not now
 
 Every request needs three things:
 
@@ -21,9 +23,10 @@ Every request needs three things:
  - the settings on the server name this account as an administrator. No
    request can change that.
 
-Changing something needs a sign-in within the last hour. Going back and
-taking a person out of DAV need one within five minutes. Shutting out a device
-or withdrawing access never waits for a new sign-in.
+Changing something needs a sign-in within the last hour. Going back, letting a
+person in and taking one out need one within five minutes. Shutting out a
+device, turning somebody away or withdrawing access never waits for a new
+sign-in.
 """
 import re
 import time
@@ -42,7 +45,7 @@ _ROUTES = tuple((name, re.compile(re.escape(PATH) + pattern), methods) for name,
     ("overview", "overview", ("GET",)), ("access", "access", ("PUT",)), ("places", "places", ("POST",)),
     ("place", f"places/{_NAME}/{_NAME}", ("PATCH",)), ("history", f"history/{_NAME}/{_NAME}/([0-9]{{1,2}})", ("GET",)),
     ("go_back", "go-back", ("POST",)), ("undo", "undo", ("POST",)), ("person", f"people/{_NAME}", ("GET", "PATCH", "DELETE")),
-    ("device", f"people/{_NAME}/devices/([0-9a-f]{{16}})", ("DELETE",))))
+    ("device", f"people/{_NAME}/devices/([0-9a-f]{{16}})", ("DELETE",)), ("waiting", "waiting/([0-9a-f]{64})", ("POST", "DELETE"))))
 
 
 class AdminApi(JsonApi):
@@ -127,6 +130,15 @@ class AdminApi(JsonApi):
             # Otherwise the last one could lock out everybody who can help.
             raise Answer(409, "administrator")
         return 200, self._management.remove_person(parts[0], now=now)
+
+    def at_waiting(self, method, environ, parts, you, now, signed_in_within):
+        if method == "DELETE":
+            self._management.turn_away(parts[0])
+            return 204, None
+        signed_in_within(FRESH)
+        wanted = self._json(environ, "account", "name")
+        # Whoever gets one of these names would manage DAV. Only the tool on the server can do that.
+        return 201, self._management.let_in(parts[0], wanted["account"], wanted["name"], reserved=self._administrators, now=now)
 
     def at_device(self, method, environ, parts, you, now, signed_in_within):
         self._management.withdraw_device(*parts, now=now)

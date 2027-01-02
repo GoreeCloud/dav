@@ -3,6 +3,7 @@
 from base64 import b64encode
 import io
 import json
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -58,7 +59,7 @@ class AdminApiTests(unittest.TestCase):
                                     context=self.identity.trust, clock=lambda: self.now)
         fence = WriteFence(site.engine, site.journal)
         self.addCleanup(fence.close)
-        self.inner = DeviceApi(fence, site.keys, site.people, verifier, whose=site.whose, clock=lambda: self.now, log=self.log.append)
+        self.inner = DeviceApi(fence, site.keys, site.people, verifier, whose=site.whose, doorbell=True, clock=lambda: self.now, log=self.log.append)
         self.app = AdminApi(self.inner, Management(site), site.people, verifier, ["anna"], clock=lambda: self.now, log=self.log.append)
         self.words = {}
         for number, person in enumerate(("anna", "ben", "cleo"), 1):
@@ -102,7 +103,8 @@ class AdminApiTests(unittest.TestCase):
     def test_three_things_are_needed_and_each_one_counts(self):
         every = [("GET", "overview", None), ("PUT", "access", {}), ("POST", "places", {}), ("PATCH", "places/anna/home", {"title": "x"}),
                  ("GET", "history/anna/home/7", None), ("POST", "go-back", {}), ("POST", "undo", {}), ("GET", "people/ben", None),
-                 ("PATCH", "people/ben", {"name": "x"}), ("DELETE", "people/ben", None), ("DELETE", "people/ben/devices/" + "0" * 16, None)]
+                 ("PATCH", "people/ben", {"name": "x"}), ("DELETE", "people/ben", None), ("DELETE", "people/ben/devices/" + "0" * 16, None),
+                 ("POST", "waiting/" + "0" * 64, {"account": "x", "name": "x"}), ("DELETE", "waiting/" + "0" * 64, None)]
         before = self.ask("GET", "overview")
         for method, path, body in every:
             with self.subTest(path):
@@ -293,6 +295,183 @@ class AdminApiTests(unittest.TestCase):
         self.phone("ben", "PUT", "/ben/anna~home/c.ics", event("c", "Brunch"), 201)
         self.now += 60
         return self.ask("POST", "go-back", {"owner": "anna", "place": "home", "at": self.at})["code"]
+
+    # Letting somebody in
+
+    def knock(self, number=9, username="dora", **changes):
+        self.identity.usernames[f"person-{number}"] = username
+        app = {"client_id": "dav-connect-android", "azp": "dav-connect-android", "scope": "openid dav.devices.manage"}
+        return self.ask("GET", "/.goreecloud/devices", expected=403, token=self.token(sub=f"person-{number}", **app, **changes))
+
+    def waiting(self):
+        return self.ask("GET", "overview")["waiting"]
+
+    def let_in(self, account="dora", name="Dora", /, expected=201, who=None, **environ):
+        return self.ask("POST", "waiting/" + (who or self.waiting()[0]["id"]), {"account": account, "name": name}, expected=expected, **environ)
+
+    def test_from_the_door_to_the_first_calendar(self):
+        self.assertEqual(self.waiting(), [])
+        self.assertEqual(self.knock(), {"error": "no_account"}, "the answer says nothing new")
+        found = self.waiting()
+        self.assertEqual([{k: v for k, v in w.items() if k != "id"} for w in found],
+                         [{"username": "dora", "called_before": None, "since": NOW, "last": NOW, "account": None}])
+        self.assertNotIn("dora", [p["id"] for p in self.ask("GET", "overview")["people"]], "waiting opens nothing")
+        self.assertEqual(self.let_in(), {"person": "dora", "new": True})
+        now = self.ask("GET", "overview")
+        self.assertEqual(now["waiting"], [])
+        self.assertEqual([(p["name"], p["uses_dav"], p["devices"]) for p in now["people"] if p["id"] == "dora"], [("Dora", True, 0)])
+        own = [p for p in now["places"] if p["owner"] == "dora"]
+        self.assertEqual(sorted((p["kind"], p["title"]) for p in own), [("calendar", "Home"), ("contacts", "People")])
+        self.assertEqual([p["access"] for p in own], [{}, {}], "nobody else sees them")
+        # The phone tries again, and now gets a password that opens exactly her own places.
+        token = self.token(sub="person-9", scope="openid dav.devices.manage", client_id="dav-connect-android", azp="dav-connect-android")
+        self.words["dora"] = self.ask("POST", "/.goreecloud/devices", {"name": "phone", "access": "full", "days": 30}, token=token, expected=201)["password"]
+        calendar = next(p["place"] for p in own if p["kind"] == "calendar")
+        self.phone("dora", "PUT", f"/dora/{calendar}/a.ics", event("a", "First"), 201)
+        self.phone("dora", "GET", "/anna/home/", expected=403)
+        # She is a person like the others and does not manage anything.
+        self.ask("GET", "overview", expected=403, token=self.token(sub="person-9"))
+
+    def test_nobody_gets_the_account_of_somebody_else(self):
+        """Whoever had the same account would have every calendar in it."""
+        self.ask("DELETE", "people/cleo")
+        self.site.keys.issue(actor="only-a-device", device="phone", actions=FULL, now=NOW, expires_at=NOW + DAY)
+        self.site.policies.set_grant("ben", "home", self.site.policies.current("ben", "home").revision, Grant("only-allowed", PERSON, FULL, YEAR))
+        self.site.engine.create_collection("Old", "home", "VCALENDAR", "Old")
+        self.site.policies.create("Old", "home")
+        # A guest who had no calendar, and left. Only the note about that says so.
+        self.site.people.link(self.identity.issuer, "person-8", "Guest")
+        self.site.people.unlink_actor("Guest")
+        self.knock(username="cleo")
+        for account in ("ben", "cleo", "only-a-device", "only-allowed", "old", "guest"):
+            self.assertEqual(self.let_in(account, expected=409), {"error": "account_in_use"}, account)
+        for account in ("Dora", "", "a/b", "a~b", "-a", "a" * 33, "dora\n", 5, None, ["dora"]):
+            self.assertEqual(self.let_in(account, expected=400), {"error": "invalid_request"}, account)
+        for name in ("", " ", "a\nb", "a\u202eb", "a" * 61, None):
+            self.let_in("dora", name, expected=400)
+        self.assertEqual(len(self.waiting()), 1)
+        self.assertIsNone(self.site.people.actor(self.identity.issuer, "person-9"))
+
+    def test_nobody_becomes_an_administrator_this_way(self):
+        """The settings name one who is not linked yet. The name alone must not be enough."""
+        self.app = AdminApi(self.inner, Management(self.site), self.site.people, self.app._verifier, ["anna", "zoe"], clock=lambda: self.now, log=self.log.append)
+        self.knock(username="zoe")
+        self.assertEqual(self.let_in("zoe", expected=409), {"error": "administrator"})
+        self.assertEqual(self.let_in("zoe-2"), {"person": "zoe-2", "new": True})
+
+    def test_who_comes_back_gets_the_own_account_and_nothing_else(self):
+        self.allow("ben", "change")
+        self.ask("DELETE", "people/ben")
+        # Meanwhile somebody else took the free name at Identity.
+        self.knock(9, "ben")
+        self.now += 5
+        self.knock(2, "ben-the-second")
+        stranger, ben = self.waiting()
+        self.assertEqual((stranger["account"], ben["account"]), (None, "ben"))
+        self.assertEqual(self.let_in("ben", who=stranger["id"], expected=409), {"error": "account_in_use"})
+        self.assertEqual(self.let_in("other", who=ben["id"], expected=409), {"error": "has_an_account"})
+        self.assertEqual(self.let_in("ben", "Ben", who=ben["id"]), {"person": "ben", "new": False})
+        self.assertEqual(len([p for p in self.ask("GET", "overview")["places"] if p["owner"] == "ben"]), 1, "no second calendar")
+        self.assertEqual(self.place()["access"], {}, "what Anna shared before has ended")
+        self.phone("ben", "GET", "/ben/home/", expected=401)
+
+    def test_letting_in_needs_a_fresh_sign_in_and_turning_away_does_not(self):
+        self.knock()
+        who = self.waiting()[0]["id"]
+        old = self.token(auth_time=self.now - 301)
+        self.assertEqual(self.let_in(who=who, expected=401, token=old), {"error": "insufficient_user_authentication"})
+        self.ask("DELETE", "waiting/" + who, expected=204, token=old)
+        self.assertEqual(self.waiting(), [])
+        self.ask("DELETE", "waiting/" + who, expected=404)
+        self.let_in(who=who, expected=404)
+        self.knock()
+        self.assertEqual(self.waiting()[0]["id"], who, "whoever signs in again knocks again")
+        self.let_in()
+        self.let_in("dora-2", who=who, expected=404)
+
+    def test_a_changed_username_is_shown(self):
+        """People can change it themselves, so the administrator sees both."""
+        self.knock()
+        self.now += 60
+        self.knock(username="grandma")
+        self.assertEqual([(w["username"], w["called_before"], w["since"], w["last"]) for w in self.waiting()], [("grandma", "dora", NOW, NOW + 60)])
+
+    def test_the_door_stays_small(self):
+        with patch.object(self.site.journal.codec, "seal", wraps=self.site.journal.codec.seal) as sealed:
+            for _ in range(5):
+                self.knock()
+            self.assertEqual(sealed.call_count, 1, "an app that tries again does not write each time")
+        self.now += 3600
+        self.knock()
+        self.assertEqual(self.waiting()[0]["last"], NOW + 3600)
+        for number in range(10, 59):
+            self.assertTrue(self.site.people.knock(self.identity.issuer, f"person-{number}", "x", now=self.now))
+        self.log.clear()
+        self.assertEqual(self.knock(99, "late"), {"error": "no_account"})
+        self.assertEqual(self.log, ["somebody waits and could not be noted"])
+        self.assertEqual(len(self.waiting()), 50)
+        self.now += 30 * DAY
+        self.assertEqual(self.waiting(), [])
+        self.knock(99, "late")
+        self.assertEqual([w["username"] for w in self.waiting()], ["late"])
+        with closing(self.site.journal._connect()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM identity_waiting").fetchone()[0], 1, "old ones are gone for good")
+
+    def test_only_what_identity_confirms_is_noted(self):
+        token = {"sub": "person-9", "scope": "openid dav.devices.manage"}
+        self.identity.usernames["person-9"] = "dora"
+        self.identity.revoked.add("gone")
+        self.ask("GET", "/.goreecloud/devices", expected=401, token=self.token(jti="gone", **token))
+        self.ask("GET", "/.goreecloud/devices", expected=403, token=self.token(sub="person-9"))  # Another permission.
+        for name in (None, 5, "", "a\u202eb", "a" * 256):
+            self.identity.usernames["person-9"] = name
+            self.ask("GET", "/.goreecloud/devices", expected=403, token=self.token(**token))
+        self.identity.usernames["person-9"] = "dora"
+        with patch.object(self.site.journal, "_check_capacity", side_effect=ValueError("full")):
+            self.ask("GET", "/.goreecloud/devices", expected=403, token=self.token(**token))
+        self.inner._doorbell = False
+        self.ask("GET", "/.goreecloud/devices", expected=403, token=self.token(**token))
+        self.assertEqual(self.waiting(), [])
+        self.assertNotIn("dora", " ".join(self.log))
+
+    def test_what_waits_is_not_readable_in_the_file(self):
+        self.knock()
+        self.ask("DELETE", "people/ben")
+        with closing(self.site.journal._connect()) as db:
+            stored = repr([db.execute(f"SELECT * FROM {table}").fetchall() for table in ("identity_waiting", "identity_former")])
+            counted = dict(db.execute("SELECT name,rows FROM journal_totals"))
+        for word in ("dora", "ben", "person-"):
+            self.assertNotIn(word, stored)
+        self.assertEqual((counted["identity_waiting"], counted["identity_former"], counted["identity_links"]), (1, 1, 2))
+
+    def test_when_something_fails_the_person_has_less_and_not_more(self):
+        self.knock()
+        with patch.object(self.site.engine, "create_collection", side_effect=OSError("full")):
+            self.assertEqual(self.let_in(expected=500), {"error": "server_error"})
+        self.assertEqual([p["owner"] for p in self.ask("GET", "overview")["places"]], ["anna", "ben", "cleo"])
+        self.ask("POST", "places", {"owner": "dora", "kind": "calendar", "title": "Home", "color": "#3566b8"}, expected=201)
+        self.knock(10, "emil")
+        with patch("services.dav_policy.management.MAX_PLACES", 5):
+            self.assertEqual(self.let_in("emil", expected=409), {"error": "too_many_places"})
+        self.assertEqual(len(self.waiting()), 1)
+        with patch.object(self.site.people, "let_in", side_effect=ValueError("already linked")):
+            self.assertEqual(self.let_in("emil", expected=409), {"error": "account_in_use"})
+
+    def test_the_link_itself_refuses_too(self):
+        """Between looking and linking somebody else can be faster."""
+        people = self.site.people
+        self.ask("DELETE", "people/cleo")
+        self.knock()
+        who = self.waiting()[0]["id"]
+        for account, problem in (("ben", ValueError), ("cleo", ValueError), ("a/b", ValueError)):
+            with self.assertRaises(problem):
+                people.let_in(who, account)
+        with self.assertRaises(KeyError):
+            people.let_in("0" * 64, "dora")
+        people.link(self.identity.issuer, "person-9", "dora")
+        self.assertEqual(self.waiting(), [], "who was let in by the tool does not wait any more")
+        self.assertTrue(people.knock(self.identity.issuer, "person-9", "dora", now=self.now))
+        self.assertEqual(self.waiting(), [])
 
     def test_going_back_and_undoing_it(self):
         self.changed_calendar()

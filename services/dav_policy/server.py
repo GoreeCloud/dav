@@ -234,7 +234,8 @@ def serve(settings, *, ready=lambda server: None):
             verifier = IdentityVerifier(issuer=identity["issuer"], audience="dav-api", clients=identity["apps"],
                                         key=ClientKey.load(identity["client_key_file"]))
             notice = about(identity)
-        app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, whose=site.whose, log=lambda word: log.warning("device page: %s", word))
+        app = DeviceApi(fence, site.keys, site.people, verifier, about=notice, whose=site.whose,
+                        doorbell=bool(settings["identity"] and settings["identity"]["administrators"]), log=lambda word: log.warning("device page: %s", word))
         if settings["identity"] and settings["identity"]["administrators"]:
             app = AdminApi(app, Management(site), site.people, verifier, settings["identity"]["administrators"],
                            log=lambda word: log.warning("management: %s", word))
